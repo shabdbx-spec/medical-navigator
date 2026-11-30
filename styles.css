@@ -5,3 +5,8 @@
 .candidate .two,.candidate .three{gap:7px}
 .candidate label{font-size:11px}
 .candidate input{font-size:13px;padding:9px}
+
+.image-preview{display:grid;gap:8px;justify-items:center;background:#0b1421;border:1px solid var(--line);border-radius:14px;padding:10px;margin:12px 0}
+.image-preview img{max-width:100%;max-height:300px;object-fit:contain;border-radius:8px}
+#imageReview .two{gap:8px}
+#imageReview textarea{min-height:84px}

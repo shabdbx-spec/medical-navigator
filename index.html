@@ -82,19 +82,32 @@
 <section id="view-documents" class="view">
   <div class="section-head"><div><p class="eyebrow">BEFUNDE & DATEIEN</p><h2>Dokumente</h2></div><span class="count" id="docCount">0</span></div>
   <div class="panel">
-    <h3>Dokument hinzufügen</h3>
-    <p class="muted small">PDFs, Fotos und andere Dateien werden verschlüsselt in deinem lokalen Datentresor gespeichert.</p>
-    <label class="upload-zone"><span class="upload-icon">＋</span><strong>Dateien auswählen</strong><span class="muted tiny">PDF, JPG, PNG, DOCX und weitere Formate</span><input id="fileInput" type="file" multiple></label>
-    <label>Dokumenttyp<select id="docType"><option>Laborbefund</option><option>Arztbrief</option><option>Genetik</option><option>MRT / CT / Bildgebung</option><option>Medikationsplan</option><option>Sonstiges</option></select></label>
-    <p class="tiny muted">Textbasierte PDFs können lokal im Browser ausgelesen werden. Die Datei bleibt auf deinem Gerät. Gescannte PDFs und Fotos benötigen später eine zusätzliche OCR-Stufe.</p>
+    <h3>Dokument oder medizinisches Bild hinzufügen</h3>
+    <p class="muted small">Originale bleiben erhalten und werden verschlüsselt im lokalen Datentresor gespeichert. Bei Fotos versucht die App eine lokale Texterkennung und schlägt eine Kategorie vor.</p>
+    <label class="upload-zone"><span class="upload-icon">＋</span><strong>Dateien auswählen</strong><span class="muted tiny">PDF, JPG, PNG, WEBP und weitere Formate · max. 15 MB</span><input id="fileInput" type="file" accept="image/*,.pdf,.doc,.docx,.txt,.dcm" multiple></label>
+    <label>Art des Inhalts<select id="docType"><option>Automatisch erkennen</option><option>Laborbefund</option><option>Arztbrief</option><option>Genetik</option><option>MRT / CT / Bildgebung</option><option>Ultraschall</option><option>Hautbild / Wunde</option><option>Medikament / Verpackung</option><option>Sonstiges</option></select></label>
     <div id="extractStatus" class="notice hidden" aria-live="polite"></div>
+    <p class="tiny muted">Die Erkennung ist eine technische Voranalyse, keine medizinische Befundung. Bei MRT-/CT-/Ultraschallbildern werden Datei und Metadaten archiviert; eine radiologische Interpretation erfolgt nicht.</p>
   </div>
   <section id="extractionReview" class="panel hidden">
     <div class="section-head"><div><p class="eyebrow">BITTE PRÜFEN</p><h3>Erkannte Laborwerte</h3></div><span class="count" id="candidateCount">0</span></div>
-    <p class="muted small">Die Erkennung ist ein Vorschlag, keine medizinische Interpretation. Vergleiche jeden Eintrag mit dem Original. Nur markierte und bestätigte Werte werden übernommen.</p>
-    <label>Datum des Befunds<input id="reviewDate" type="date"></label>
+    <p class="muted small">Nur markierte und von dir am Original überprüfte Werte werden übernommen.</p>
+    <label>Befunddatum<input id="reviewDate" type="date"></label>
     <div id="candidateList" class="stack"></div>
     <div class="two"><button id="confirmExtract" class="primary">Markierte Werte übernehmen</button><button id="discardExtract" class="secondary">Verwerfen</button></div>
+  </section>
+  <section id="imageReview" class="panel hidden">
+    <div class="section-head"><div><p class="eyebrow">BILDANALYSE · VORLÄUFIG</p><h3>Bild prüfen und einordnen</h3></div><span class="count">NEU</span></div>
+    <div id="imagePreview" class="image-preview"></div>
+    <label>Erkannter / gewählter Bildtyp<select id="imageCategory">
+      <option>Laborbefund (Foto)</option><option>Arztbrief / medizinischer Text</option><option>Genetik / Molekulargenetik</option><option>MRT / CT / Röntgen</option><option>Ultraschall</option><option>Hautbild / Wunde</option><option>Medikament / Verpackung</option><option>Sonstiges medizinisches Bild</option>
+    </select></label>
+    <label>Datum der Aufnahme / des Befunds<input id="imageDate" type="date"></label>
+    <label>Körperbereich / Kontext<input id="imageLocation" placeholder="z. B. linker Unterarm, Kopf-MRT, Medikamentenname"></label>
+    <label>Eigene Beobachtung / Fragestellung<textarea id="imageNotes" rows="3" placeholder="Was soll dokumentiert oder später verglichen werden?"></textarea></label>
+    <div id="imageOcrStatus" class="notice hidden"></div>
+    <div id="imageOcrTextWrap" class="hidden"><label>Erkannter Text – bitte kontrollieren<textarea id="imageOcrText" rows="5"></textarea></label></div>
+    <div class="two"><button id="saveImageReview" class="primary">Bild und Angaben speichern</button><button id="cancelImageReview" class="secondary">Verwerfen</button></div>
   </section>
   <div id="documentList" class="stack empty">Noch keine Dokumente hochgeladen.</div>
 </section>
@@ -139,6 +152,5 @@
 </nav>
 <div id="toast" class="toast" role="status"></div>
 </div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" referrerpolicy="no-referrer"></script>
-<script src="app.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" referrerpolicy="no-referrer"></script>\n<script src="app.js"></script>
 </body></html>
