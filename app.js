@@ -243,6 +243,21 @@ function renderDifferential(){
 }
 
 
+// Render only a small, safe Markdown subset; all text is HTML-escaped first.
+function renderAiMarkdown(value){
+ const lines=String(value||'').replace(/\r/g,'').split('\n');let html='',inList=false;
+ const close=()=>{if(inList){html+='</ul>';inList=false}};
+ for(const raw of lines){const line=raw.trim();if(!line){close();continue}
+  const h=line.match(/^(#{1,3})\s+(.+)$/);
+  if(h){close();const level=h[1].length;html+=`<h${level+2}>${escapeHTML(h[2])}</h${level+2}>`;continue}
+  const li=line.match(/^[-*•]\s+(.+)$/);
+  if(li){if(!inList){html+='<ul>';inList=true}html+=`<li>${escapeHTML(li[1])}</li>`;continue}
+  close();const numbered=line.match(/^\d+[.)]\s+(.+)$/);
+  if(numbered)html+=`<p><strong>${escapeHTML(line.split(/\s+/)[0])}</strong> ${escapeHTML(numbered[1])}</p>`;
+  else html+=`<p>${escapeHTML(line).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')}</p>`;
+ }
+ close();return html;
+}
 // Cloudflare Workers AI: explicit one-shot transmission of selected structured data only.
 function aiConfigLoad(){
  try{const c=JSON.parse(localStorage.getItem('mn_ai_config')||'{}');$('#aiEndpoint').value=c.endpoint||'';$('#aiToken').value=c.token||'';}catch{}
@@ -275,7 +290,7 @@ $('#runAiAnalysis').addEventListener('click',async()=>{
   const res=await fetch(endpoint+'/analyze',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(payload)});
   const data=await res.json();
   if(!res.ok)throw new Error(data.error||`HTTP ${res.status}`);
-  $('#aiResults').innerHTML=`<article class="entry"><div class="meta">KI-Auswertung · ${escapeHTML(data.model||'Cloudflare Workers AI')}</div><div class="aiMarkdown">${escapeHTML(data.analysis||'Keine Analyse zurückgegeben.').replace(/\n/g,'<br>')}</div></article>`;
+  $('#aiResults').innerHTML=`<article class="entry"><div class="meta">KI-Auswertung · ${escapeHTML(data.model||'Cloudflare Workers AI')}</div><div class="aiMarkdown">${renderAiMarkdown(data.analysis||'Keine Analyse zurückgegeben.')}</div><p class="muted">${escapeHTML(data.disclaimer||'KI-generierte Orientierung, keine ärztliche Diagnose.')}</p></article>`;
   $('#aiStatus').textContent='Analyse abgeschlossen. Bitte kritisch prüfen; sie ist keine Diagnose.';
  }catch(err){$('#aiStatus').textContent='Fehler bei der KI-Anfrage: '+err.message;}
  finally{$('#runAiAnalysis').disabled=false;$('#aiConsent').checked=false;aiPreview();}
