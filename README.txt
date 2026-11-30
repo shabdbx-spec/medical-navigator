@@ -1,4 +1,4 @@
-MEDICAL NAVIGATOR – PROTOTYP 0.3
+MEDICAL NAVIGATOR – PROTOTYP 0.3.1
 ================================
 
 Neu in 0.3: Bild- und Dokumentenworkflow
@@ -33,3 +33,9 @@ Update
 4. Safari-Tab schließen und neu öffnen. Bei Problemen App beenden und neu starten.
 
 Keine medizinische Diagnostik, kein Medizinprodukt, kein Ersatz für ärztliche Befundung.
+
+
+KORREKTUR 0.3.1
+- Die benötigten PDF.js- und Tesseract.js-Skripte sind jetzt ausdrücklich in index.html eingebunden.
+- Service Worker Cache-Version erhöht; neuer Worker aktiviert sich sofort und übernimmt die Kontrolle.
+- Nach dem GitHub-Update Safari/PWA vollständig schließen und erneut öffnen. In Safari bei Bedarf Website-Daten für die GitHub-Pages-Adresse löschen; vorher Backup exportieren.
