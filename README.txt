@@ -1,30 +1,31 @@
-MEDICAL NAVIGATOR – PROTOTYP 0.4
+MEDICAL NAVIGATOR – PROTOTYP 0.5
 ================================
 
-Neu in Version 0.4
-- Verbesserte, parameterorientierte Laborwert-Erkennung aus OCR-Text und PDF-Text.
-- Erkennung häufiger Parameter wie Hb, Erythrozyten, MCV, MCH, MCHC, Leukozyten, Thrombozyten, Ferritin, CRP, TSH, Kreatinin, Leberwerte, Elektrolyte und weitere.
-- OCR-Laborvorschläge aus Bildern werden nach dem Speichern in einer separaten Prüfliste angezeigt.
-- Werte werden erst nach deiner Bestätigung in die Laborübersicht übernommen.
-- Quelle und Quelldokument-ID werden bei übernommenen Laborwerten mitgeführt.
-- Laborübersicht vergleicht frühere Werte desselben Parameters, wenn Einheit und Parameterbezeichnung übereinstimmen.
-- Referenzbereichsüberschreitungen werden markiert, sofern ein Referenzbereich vorhanden ist.
+Schwerpunkt dieser Version: Bild-OCR für Laborbefunde.
+
+Neu in Version 0.5
+- Bildvorverarbeitung direkt im Browser: Vergrößerung und milde Kontrast-/Graustufenanpassung.
+- Zwei OCR-Durchläufe mit unterschiedlichen Seitensegmentierungsmodi (Tabellen-/Textlayout), Auswahl anhand erkannter Laborparameter.
+- Originalbild bleibt unverändert und wird wie zuvor lokal im verschlüsselten Tresor gespeichert.
+- Erkannte Laborwerte werden weiterhin nur als Vorschläge angezeigt und müssen vor dem Übernehmen geprüft werden.
+- PDF-Auswertung bleibt unverändert und ist nicht Schwerpunkt dieser Version.
 
 Wichtige Grenzen
-- OCR und Parser können sich irren, besonders bei Tabellen, Spalten, Dezimaltrennzeichen, Einheiten, Referenzbereichen und schlecht lesbaren Scans.
-- Die Parametererkennung deckt häufige Laborwerte ab, nicht jedes Speziallabor.
-- Automatischer Vergleich ist eine technische Verlaufshilfe, keine Diagnose. Referenzbereiche unterscheiden sich je nach Labor, Methode, Alter, Geschlecht und klinischem Kontext.
-- Es werden keine Diagnosen automatisch gestellt und keine Wahrscheinlichkeiten berechnet.
-- Bitte jeden Vorschlag am Original prüfen. Unklare Werte manuell korrigieren oder nicht übernehmen.
+- Dies ist weiterhin Tesseract-OCR mit regelbasierter Nachverarbeitung, keine visuelle KI und keine medizinische Diagnostik.
+- Es gibt keine Garantie für vollständige oder fehlerfreie Erkennung. Besonders Dezimaltrennzeichen, Spaltenzuordnung, Einheiten und Referenzbereiche müssen am Original geprüft werden.
+- Die App darf aus unbestätigten OCR-Vorschlägen keine Diagnose ableiten. In dieser Version wird keine KI-Differenzialdiagnostik bereitgestellt.
+- Die zwei OCR-Pässe können die Erkennung verbessern, aber auch unterschiedliche Fehler erzeugen.
 
 Update
-1. Verschlüsseltes Backup in der App exportieren.
-2. ZIP entpacken und alle Dateien im bestehenden GitHub-Repository ersetzen.
-3. Commit changes und auf GitHub Pages warten.
-4. App/Safari vollständig schließen und erneut öffnen.
-5. Mit einem unkritischen Testbefund testen.
+1. Zunächst in der bestehenden App ein verschlüsseltes Backup exportieren.
+2. ZIP entpacken und alle enthaltenen Dateien im bestehenden GitHub-Repository ersetzen.
+3. Niemals persönliche Laborbefunde, Fotos oder Backups in ein öffentliches Repository hochladen.
+4. Commit changes und auf GitHub Pages warten.
+5. Safari vollständig schließen und die App erneut öffnen.
+6. Den Testbefund hochladen und jede Zeile mit dem Original vergleichen.
 
 Datenschutz / Sicherheit
-- OCR/PDF-Bibliotheken werden von externen CDNs geladen. Verarbeitung erfolgt im Browser; Dokumente werden nicht an einen KI-Dienst gesendet.
-- Lokale Verschlüsselung ist nicht unabhängig sicherheitsgeprüft. Keine echten Gesundheitsdaten verwenden, bis eine professionelle Prüfung erfolgt ist.
-- Öffentliches GitHub-Repository enthält nur App-Code, niemals persönliche Gesundheitsdaten.
+- OCR läuft im Browser. Tesseract.js wird weiterhin von einem externen CDN geladen.
+- Es wird keine KI-API verwendet und das Bild wird nicht zur Analyse an einen KI-Dienst gesendet.
+- Die lokale Verschlüsselung ist nicht unabhängig sicherheitsgeprüft. Keine echten Gesundheitsdaten verwenden, bis die Sicherheitsarchitektur professionell geprüft wurde.
+- Öffentliches GitHub-Repository enthält ausschließlich App-Code, niemals persönliche Gesundheitsdaten.

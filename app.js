@@ -32,10 +32,32 @@ function guessImageCategory(name,text=''){
  return 'Sonstiges medizinisches Bild';
 }
 function setImageOcrStatus(s,warn=false){const el=$('#imageOcrStatus');el.textContent=s;el.classList.remove('hidden','warn');if(warn)el.classList.add('warn')}
+async function prepareOcrImage(file){
+ // Browserseitige Vorverarbeitung: vergrößern und Graustufen/kontrastreicher machen.
+ // Das Original bleibt unverändert im verschlüsselten Dokumentenarchiv.
+ const bitmap=await createImageBitmap(file);
+ const scale=Math.min(3,Math.max(1.5,2400/Math.max(bitmap.width,bitmap.height)));
+ const canvas=document.createElement('canvas');canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close?.();
+ const image=ctx.getImageData(0,0,canvas.width,canvas.height),d=image.data;
+ // Mild adaptive-like contrast; no hard threshold so faint decimal commas remain visible.
+ for(let i=0;i<d.length;i+=4){const y=.299*d[i]+.587*d[i+1]+.114*d[i+2];const v=Math.max(0,Math.min(255,(y-118)*1.28+128));d[i]=d[i+1]=d[i+2]=v;}
+ ctx.putImageData(image,0,0);
+ return await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+}
 async function ocrImage(file){
  if(!window.Tesseract)throw new Error('OCR-Bibliothek konnte nicht geladen werden. Internetverbindung prüfen und Seite neu laden.');
- const result=await Tesseract.recognize(file,'deu+eng',{logger:m=>{if(m.status==='recognizing text')setImageOcrStatus('Texterkennung läuft: '+Math.round((m.progress||0)*100)+' %')}});
- return result.data.text||'';
+ setImageOcrStatus('Bild wird für die Texterkennung aufbereitet …');
+ const prepared=await prepareOcrImage(file);
+ const logger=m=>{if(m.status==='recognizing text')setImageOcrStatus('Texterkennung läuft: '+Math.round((m.progress||0)*100)+' %')};
+ // Zwei Segmentierungsarten helfen bei Tabellen und mehrspaltigen Laborzetteln.
+ const passes=[];
+ for(const mode of ['6','11']){
+  const result=await Tesseract.recognize(prepared,'deu+eng',{logger,tessedit_pageseg_mode:mode,preserve_interword_spaces:'1'});
+  passes.push(result.data.text||'');
+ }
+ const score=text=>{const candidates=extractLabCandidates(text);const important=['TSH','fT3','fT4','Hämoglobin','MCV','MCH','Leukozyten','CRP','Glukose'];return candidates.length*3+important.filter(n=>candidates.some(c=>c.name===n)).length*5+Math.min(20,text.split(/\r?\n/).filter(x=>x.trim()).length*.15)};
+ return passes.sort((a,b)=>score(b)-score(a))[0]||'';
 }
 function showImageReview(file,doc){
  pendingImage={file,doc,objectUrl:URL.createObjectURL(file),ocrText:'',category:guessImageCategory(file.name)};
