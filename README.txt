@@ -1,39 +1,28 @@
-MEDICAL NAVIGATOR – PROTOTYP 0.1
+MEDICAL NAVIGATOR – PROTOTYP 0.2
 ================================
 
-Zweck
-- Private iPhone-PWA zur strukturierten Dokumentation der eigenen Krankengeschichte.
-- Lokale verschlüsselte Speicherung im Browser (IndexedDB + AES-GCM).
-- Keine Serverübertragung, kein KI-Dienst, keine Diagnosefunktion in diesem Prototyp.
+Neu in 0.2
+- Textbasierte PDFs werden im Browser lokal mit PDF.js ausgelesen.
+- Heuristische Erkennung möglicher Laborzeilen (Parameter, Wert, Einheit, Referenzbereich).
+- Erkannte Werte erscheinen in einer Prüfliste. Datum und jedes Feld müssen geprüft werden.
+- Nur angehakte und bestätigte Werte werden in die Laborübersicht übernommen.
+- Das Original-PDF bleibt verschlüsselt im lokalen Datentresor.
+- PDF.js wird von cdnjs geladen. Zum Auslesen ist eine Internetverbindung nötig. Das PDF wird nicht an cdnjs übertragen; die Auswertung läuft lokal im Browser.
 
-Enthalten
-- Passwortgeschützter lokaler Datentresor (PBKDF2, 310.000 Iterationen; AES-256-GCM).
-- Symptomtagebuch mit Datum, Stärke, Körperbereich und Notizen.
-- Manuelle Laborwerterfassung mit Einheit, Referenzbereich und Quelle.
-- Verschlüsselte Ablage von Dateien bis 15 MB je Datei.
-- Gemeinsame Zeitachse.
-- Verschlüsselter Backup-Export und -Import.
-
-Installation
-1. Dateien auf einen HTTPS-Webhost laden (z. B. private Cloudflare Pages Site).
-2. Auf dem iPhone in Safari öffnen.
-3. Teilen > Zum Home-Bildschirm.
-4. App starten und ein langes, einzigartiges Passwort festlegen.
-5. Regelmäßig ein verschlüsseltes Backup exportieren und sicher aufbewahren.
+Update auf GitHub Pages
+1. Vor dem Update ein verschlüsseltes Backup in der App exportieren.
+2. ZIP entpacken.
+3. Im bestehenden GitHub-Repository alle enthaltenen Dateien durch die neuen Dateien ersetzen/hochladen.
+4. Commit changes. GitHub Pages baut die Seite neu.
+5. Safari-Tab schließen und neu öffnen; falls nötig App vollständig beenden und neu starten.
 
 WICHTIGE GRENZEN
-- Dies ist ein früher Prototyp, kein Medizinprodukt und kein Ersatz für ärztliche Diagnostik.
-- Noch keine automatische PDF-/OCR-Auswertung, keine automatische Laborerkennung und keine KI-Differenzialdiagnostik.
-- Daten bleiben im Browserprofil dieses Geräts. iPhone-Safari-Datenlöschung, Geräteverlust oder ein vergessener Schlüssel können Daten unzugänglich machen. Backup ist daher essenziell.
-- Passwort und Schlüssel werden nicht an einen Server übertragen. Es gibt keine Passwort-Zurücksetzung.
-- Dateien werden im verschlüsselten Datensatz gespeichert; sehr große Datenmengen können Browser-Speichergrenzen erreichen.
-- Der Prototyp hat noch keine geräteübergreifende Synchronisation.
-- Für spätere KI-Analyse wäre eine gesonderte, ausdrücklich freigegebene Übermittlung nötig. Gesundheitsdaten sollten nicht ohne bewusste Einwilligung an externe Dienste gesendet werden.
-- Bei akuten oder bedrohlichen Symptomen bitte medizinische Hilfe in Anspruch nehmen; die App überwacht keine Notfälle.
+- Die Erkennung ist heuristisch und kann Werte übersehen oder falsch zuordnen. Vor Übernahme jeden Vorschlag am Original prüfen.
+- Gescannte PDFs und Fotos enthalten oft keinen maschinenlesbaren Text. OCR ist noch nicht enthalten.
+- Datumsfindung erkennt nur ein einfaches deutsches Datumsformat und muss kontrolliert werden.
+- PDF.js wird von einem CDN geladen; die Bibliotheksdatei kommt von einem externen Server. Das PDF selbst wird lokal verarbeitet.
+- Maximal 15 MB pro Datei. Noch kein Sicherheitstest, keine medizinische Validierung und keine Synchronisierung.
+- Keine echten Gesundheitsdaten verwenden, bis Sicherheitsarchitektur und Implementierung geprüft wurden. GitHub-Repository/Pages sind öffentlich, wenn das Repository public ist; dort nur App-Dateien ablegen.
+- Kein Medizinprodukt und kein Ersatz für ärztliche Diagnostik.
 
-Nächste Ausbaustufen
-1. Sichere Dokumentenextraktion mit Vorschau und Bestätigung aller erkannten Daten.
-2. Automatische Labor-Zeitreihen mit Einheiten und laborspezifischen Referenzbereichen.
-3. Befund-/Quellenverknüpfung, Genetik, Medikamente und Bildgebungsberichte.
-4. Medizinische Recherche und offene Differenzialdiagnostik mit Evidenz- und Gegenargumenten.
-5. Datenschutzprüfung, Backup-Konzept und optional sichere Synchronisation.
+Installation wie Version 0.1: GitHub Pages > Settings > Pages; iPhone Safari > Teilen > Zum Home-Bildschirm.

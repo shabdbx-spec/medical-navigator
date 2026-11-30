@@ -86,8 +86,16 @@
     <p class="muted small">PDFs, Fotos und andere Dateien werden verschlüsselt in deinem lokalen Datentresor gespeichert.</p>
     <label class="upload-zone"><span class="upload-icon">＋</span><strong>Dateien auswählen</strong><span class="muted tiny">PDF, JPG, PNG, DOCX und weitere Formate</span><input id="fileInput" type="file" multiple></label>
     <label>Dokumenttyp<select id="docType"><option>Laborbefund</option><option>Arztbrief</option><option>Genetik</option><option>MRT / CT / Bildgebung</option><option>Medikationsplan</option><option>Sonstiges</option></select></label>
-    <p class="tiny muted">Im Prototyp werden Dateien sicher abgelegt und mit Datum/Typ versehen. Die automatische Texterkennung und Werteextraktion folgt als nächste Ausbaustufe.</p>
+    <p class="tiny muted">Textbasierte PDFs können lokal im Browser ausgelesen werden. Die Datei bleibt auf deinem Gerät. Gescannte PDFs und Fotos benötigen später eine zusätzliche OCR-Stufe.</p>
+    <div id="extractStatus" class="notice hidden" aria-live="polite"></div>
   </div>
+  <section id="extractionReview" class="panel hidden">
+    <div class="section-head"><div><p class="eyebrow">BITTE PRÜFEN</p><h3>Erkannte Laborwerte</h3></div><span class="count" id="candidateCount">0</span></div>
+    <p class="muted small">Die Erkennung ist ein Vorschlag, keine medizinische Interpretation. Vergleiche jeden Eintrag mit dem Original. Nur markierte und bestätigte Werte werden übernommen.</p>
+    <label>Datum des Befunds<input id="reviewDate" type="date"></label>
+    <div id="candidateList" class="stack"></div>
+    <div class="two"><button id="confirmExtract" class="primary">Markierte Werte übernehmen</button><button id="discardExtract" class="secondary">Verwerfen</button></div>
+  </section>
   <div id="documentList" class="stack empty">Noch keine Dokumente hochgeladen.</div>
 </section>
 
@@ -131,5 +139,6 @@
 </nav>
 <div id="toast" class="toast" role="status"></div>
 </div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" referrerpolicy="no-referrer"></script>
 <script src="app.js"></script>
 </body></html>
