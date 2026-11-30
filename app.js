@@ -52,7 +52,7 @@ async function ocrImage(file){
  const logger=m=>{if(m.status==='recognizing text')setImageOcrStatus('Texterkennung läuft: '+Math.round((m.progress||0)*100)+' %')};
  // Zwei Segmentierungsarten helfen bei Tabellen und mehrspaltigen Laborzetteln.
  const passes=[];
- for(const mode of ['6','11']){
+ for(const mode of ['4','6','11']){
   const result=await Tesseract.recognize(prepared,'deu+eng',{logger,tessedit_pageseg_mode:mode,preserve_interword_spaces:'1'});
   passes.push(result.data.text||'');
  }
@@ -73,94 +73,84 @@ function parseGermanDate(text){const m=text.match(/\b(\d{1,2})[.\/](\d{1,2})[.\/
 function normalizeNumber(s){return String(s||'').trim().replace(/\s/g,'').replace(',','.')}
 
 const LAB_ALIASES=[
- ['Hämoglobin',['hämoglobin','haemoglobin','hb','hgb']],
- ['Erythrozyten',['erythrozyten','erys','rbc']],
- ['Hämatokrit',['hämatokrit','haematokrit','hkt','hct']],
- ['MCV',['mcv']],
- ['MCH',['mch']],
- ['MCHC',['mchc']],
- ['RDW',['rdw']],
- ['Leukozyten',['leukozyten','leukos','wbc']],
- ['Neutrophile',['neutrophile','neutrophile granulocyten']],
- ['Lymphozyten',['lymphozyten']],
- ['Monozyten',['monozyten']],
- ['Eosinophile',['eosinophile']],
- ['Basophile',['basophile']],
- ['Thrombozyten',['thrombozyten','thrombos','plt']],
- ['Ferritin',['ferritin']],
- ['Eisen',['eisen','fe']],
- ['Transferrin',['transferrin']],
- ['Transferrinsättigung',['transferrinsättigung','transferrinsaettigung','tsat']],
- ['CRP',['crp','c-reaktives protein']],
- ['BSG',['bsg','blutsenkung']],
- ['TSH',['tsh']],
- ['fT3',['ft3','freies t3']],
- ['fT4',['ft4','freies t4']],
- ['Kreatinin',['kreatinin','creatinine']],
- ['eGFR',['egfr','glomeruläre filtrationsrate']],
- ['Harnstoff',['harnstoff','urea']],
- ['Natrium',['natrium','na']],
- ['Kalium',['kalium','k']],
- ['Chlorid',['chlorid','cl']],
- ['Calcium',['calcium','kalzium','ca']],
- ['Bilirubin',['bilirubin','bilirubin gesamt']],
- ['GOT / AST',['got','ast','asat']],
- ['GPT / ALT',['gpt','alt','alat']],
- ['GGT',['ggt','gamma-gt']],
- ['AP',['alkalische phosphatase','ap']],
- ['LDH',['ldh']],
- ['CK',['ck','creatinkinase','kreatinkinase']],
- ['Glukose',['glukose','glucose']],
- ['HbA1c',['hba1c']],
- ['Vitamin B12',['vitamin b12','cobalamin']],
- ['Folat',['folat','folsäure','folsaeure']],
- ['Vitamin D',['25-oh-vitamin d','25-oh-vitamin','vitamin d']],
- ['Albumin',['albumin']],
+ ['Troponin T',['troponin t','troponin-t','hs-troponin']],
+ ['Bilirubin gesamt',['bilirubin gesamt','gesamtbilirubin','bilirubin total']],
+ ['Erythrozyten-Verteilungsbreite',['ery verteilungsbreit','erythrozytenverteilungsbreite','ery verteilungsbreit','rdw']],
+ ['Normoblasten absolut',['normoblasten abs','normoblasten absolut']],
+ ['Normoblasten %',['normoblasten%','normoblasten %']],
+ ['Neutrophile absolut',['masch. neutrophile a','neutrophile absolut','neutrophile abs']],
+ ['Lymphozyten absolut',['masch. lymphozyt ab','lymphozyten absolut','lymphozyten abs']],
+ ['Eosinophile absolut',['masch. eosinophile','eosinophile absolut','eosinophile abs']],
+ ['Basophile absolut',['masch. basophile g','basophile absolut','basophile abs']],
+ ['Monozyten absolut',['masch. monozyten ab','monozyten absolut','monozyten abs']],
+ ['Segmentkernige',['masch. segmentker','segmentkernige','segmentkernige granulocyten']],
+ ['Lymphozyten %',['masch. lymphozyt %','lymphozyten %','lymphozyten']],
+ ['Eosinophile %',['masch. eosinophile','eosinophile %','eosinophile']],
+ ['Basophile %',['masch. basophile g','basophile %','basophile']],
+ ['Monozyten %',['masch. monozyten %','monozyten %','monozyten']],
+ ['Freies T3',['freies t3','ft3']], ['Freies T4',['freies t4','ft4']],
+ ['GOT/AST',['got/ast','got ast','gotiast','gotia st','gotias t','got/ast','got ast','ast','asat']], ['GPT/ALT',['gpt/alt','gpt alt','gptialt','gptia lt','gpt/alt','gpt alt','alt',' alat']],
+ ['GGT',['ggt','gamma-gt','gamma gt']], ['LDH',['ldh']],
+ ['Lipase',['lipase']], ['eGFR',['egfr','gfr']], ['Harnstoff',['harnstoff','urea']],
+ ['Kreatinin',['kreatinin','creatinine']], ['Calcium',['calcium','kalzium']],
+ ['Kalium',['kalium','potassium']], ['Natrium',['natrium','sodium']],
+ ['CRP',['crp','c-reaktives protein']], ['CK',['ck','creatinkinase','kreatinkinase']],
+ ['Glucose',['glucose','glukose','blutzucker']], ['TSH',['tsh','thyreotropin']],
+ ['Leukozyten',['leukozyten','leukozyt','wbc']], ['Erythrozyten',['erythrozyten','erythrozyt','enythrozyten','erythrozyten','rbc']],
+ ['Hämoglobin',['hämoglobin','haemoglobin','hb']], ['Hämatokrit',['hämatokrit','haematokrit','hamatokrit','hamatokrit','hkt']],
+ ['MCHC',['mchc']], ['MCH',['mch']], ['MCV',['mcv']], ['Thrombozyten',['thrombozyten','thrombozyt','thrombozyten','thrombozyten','plt']],
+ ['Quick',['quick','thromboplastinzeit']], ['INR',['inr']],
+ ['Vitamin B12',['vitamin b12','cobalamin']], ['Folat',['folat','folsäure','folsaeure']],
+ ['Vitamin D',['25-oh-vitamin d','25-oh-vitamin','vitamin d']], ['Albumin',['albumin']],
  ['Gesamteiweiß',['gesamteiweiß','gesamteiwess','gesamtprotein']]
 ];
 function cleanOcrLine(s){
- return String(s||'').replace(/[|]/g,' ').replace(/[•·]/g,' ').replace(/\s+/g,' ').trim();
+ return String(s||'').replace(/[|¦]/g,' ').replace(/[•·]/g,' ').replace(/[.…]{2,}/g,' ').replace(/\s+/g,' ').trim();
 }
 function findAnalyte(line){
  const low=line.toLocaleLowerCase('de');
+ // Prefer the longest matching alias so, for example, MCHC is not read as MCH.
+ const choices=[];
  for(const [canonical,aliases] of LAB_ALIASES){
   for(const alias of aliases){
-   const escaped=alias.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-   const re=new RegExp('(^|[^a-z0-9])'+escaped+'(?=$|[^a-z0-9])','i');
-   const m=re.exec(low);
-   if(m)return {canonical,alias,index:m.index+m[1].length,length:alias.length};
+   const escaped=alias.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'\\s*');
+   const re=new RegExp('(^|[^a-z0-9])('+escaped+')(?=$|[^a-z0-9])','i');
+   const m=re.exec(low);if(m)choices.push({canonical,index:m.index+m[1].length,length:m[2].length,alias});
   }
  }
- return null;
+ choices.sort((a,b)=>b.length-a.length||a.index-b.index);
+ return choices[0]||null;
 }
 function extractLabCandidates(text){
  const out=[],seen=new Set();
  const lines=String(text||'').split(/\r?\n/).map(cleanOcrLine).filter(Boolean);
- const num='(?:<|<=|>|>=)?\\s*-?\\d{1,5}(?:[.,]\\d+)?';
+ const num='(?:<=|>=|<|>|≤|≥)?\\s*-?\\d{1,5}(?:[.,]\\d+)?';
  const rangeRe=new RegExp('('+num+')\\s*(?:-|–|—|bis)\\s*('+num+')','i');
- const valueRe=new RegExp('^\\s*('+num+')','i');
  for(const raw of lines){
-  const found=findAnalyte(raw); if(!found)continue;
-  const tail=raw.slice(found.index+found.length).replace(/^\s*(?:M0?1[_ ]?\\d+)?\\s*/i,'');
-  const vm=valueRe.exec(tail); if(!vm)continue;
-  let value=vm[1].replace(/\s/g,'').replace(',','.');
+  const found=findAnalyte(raw);if(!found)continue;
+  let tail=raw.slice(found.index+found.length);
+  // Remove the laboratory's internal parameter code (e.g. M01_604), never treat it as a result.
+  tail=tail.replace(/^\s*M\s*[O0]?1\s*[_ .-]?\s*\d{1,4}/i,' ');
+  tail=tail.replace(/^\s*[|¦]+\s*/,' ');
+  tail=tail.replace(/^[\s:;=._-]+/,' ').replace(/[|¦]/g,' ');
+  // Some OCR engines attach a stray vertical bar to the first digit.
+  tail=tail.replace(/^\s*[|¦]+\s*/,' ');
+  const vm=new RegExp('^\\s*('+num+')','i').exec(tail);if(!vm)continue;
+  const value=vm[1].replace(/\s/g,'').replace(/,/g,'.');
   const rest=tail.slice(vm[0].length);
-  const rm=rangeRe.exec(rest);
-  let refMin='',refMax='',refText='';
-  if(rm){refMin=rm[1].replace(',','.').replace(/\s/g,'');refMax=rm[2].replace(',','.').replace(/\s/g,'');refText=rm[0].trim();} else {const singleRef=rest.match(/(?:<=|>=|<|>|≤|≥)\s*\d{1,5}(?:[.,]\d+)?/);if(singleRef)refText=singleRef[0].trim();}
+  const rm=rangeRe.exec(rest);let refMin='',refMax='',refText='';
+  if(rm){refMin=rm[1].replace(/,/g,'.').replace(/\s/g,'');refMax=rm[2].replace(/,/g,'.').replace(/\s/g,'');refText=rm[0].trim();}
+  else {const sr=rest.match(/(?:<=|>=|<|>|≤|≥)\s*\d{1,5}(?:[.,]\d+)?/);if(sr)refText=sr[0].trim();}
+  // Unit is usually the first token after the value; tolerate OCR spacing and common lab units.
   const unitMatch=rest.match(/^\s*([a-zA-Zµμ%/³^]+(?:\s*\w+)?)/);
-  let unit=unitMatch?unitMatch[1].trim():'';
-  // H/L flags and lab-internal IDs are metadata, never part of a result.
+  const unit=unitMatch?unitMatch[1].trim().replace(/[|¦]/g,''):'';
   const flag=(rest.match(/(?:^|\s)(HH|LL|H|L)(?:\s|$)/i)||[])[1]||'';
-  const hasValue=/^(?:<=?|>=?)?\s*-?\d/.test(value);
-  const hasUnit=!!unit && !/^M0?1/i.test(unit);
-  const hasReference=!!refText;
-  const numeric=Number(value.replace(/[<> =]/g,''));
-  const plausible=hasValue && value.length<16 && Number.isFinite(numeric);
-  const confidence=plausible&&hasUnit&&hasReference?'high':plausible&&(hasUnit||hasReference)?'medium':'low';
-  const key=(found.canonical+'|'+value+'|'+unit+'|'+refText).toLowerCase();
-  if(seen.has(key))continue;seen.add(key);
-  out.push({name:found.canonical,value,unit,refMin,refMax,refText,selected:confidence==='high',confidence,flag,raw});
+  const numeric=Number(value.replace(/[<> =≤≥]/g,''));
+  if(!Number.isFinite(numeric)||value.length>16)continue;
+  const hasUnit=!!unit&&!/^M0?1/i.test(unit),hasReference=!!refText;
+  const confidence=hasUnit&&hasReference?'high':(hasUnit||hasReference)?'medium':'low';
+  const key=(found.canonical+'|'+value+'|'+unit+'|'+refText).toLowerCase();if(seen.has(key))continue;seen.add(key);
+  out.push({name:found.canonical,value,unit,refMin,refMax,refText,selected:false,confidence,flag,raw});
  }
  return out.slice(0,250);
 }
