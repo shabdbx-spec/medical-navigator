@@ -83,11 +83,11 @@
   <div class="section-head"><div><p class="eyebrow">BEFUNDE & DATEIEN</p><h2>Dokumente</h2></div><span class="count" id="docCount">0</span></div>
   <div class="panel">
     <h3>Dokument oder medizinisches Bild hinzufügen</h3>
-    <p class="muted small">Originale bleiben erhalten und werden verschlüsselt im lokalen Datentresor gespeichert. Bei Fotos versucht die App eine lokale Texterkennung und schlägt eine Kategorie vor.</p>
+    <p class="muted small">Originale bleiben erhalten und werden verschlüsselt im lokalen Datentresor gespeichert. Neue Fotos werden lokal per OCR geprüft. Bereits gespeicherte Bilder und PDFs kannst du über „Erneut auslesen“ nachträglich verarbeiten. Bei gescannten PDFs versucht die App zusätzlich eine OCR der ersten 20 Seiten.</p>
     <label class="upload-zone"><span class="upload-icon">＋</span><strong>Dateien auswählen</strong><span class="muted tiny">PDF, JPG, PNG, WEBP und weitere Formate · max. 15 MB</span><input id="fileInput" type="file" accept="image/*,.pdf,.doc,.docx,.txt,.dcm" multiple></label>
     <label>Art des Inhalts<select id="docType"><option>Automatisch erkennen</option><option>Laborbefund</option><option>Arztbrief</option><option>Genetik</option><option>MRT / CT / Bildgebung</option><option>Ultraschall</option><option>Hautbild / Wunde</option><option>Medikament / Verpackung</option><option>Sonstiges</option></select></label>
     <div id="extractStatus" class="notice hidden" aria-live="polite"></div>
-    <p class="tiny muted">Die Erkennung ist eine technische Voranalyse, keine medizinische Befundung. Bei MRT-/CT-/Ultraschallbildern werden Datei und Metadaten archiviert; eine radiologische Interpretation erfolgt nicht.</p>
+    <p class="tiny muted">Die Erkennung ist eine technische Voranalyse, keine medizinische Befundung. Jeder vorgeschlagene Wert muss mit dem Original verglichen und einzeln bestätigt werden. Bei MRT-/CT-/Ultraschallbildern werden Datei und Metadaten archiviert; eine radiologische Interpretation erfolgt nicht.</p>
   </div>
   <section id="extractionReview" class="panel hidden">
     <div class="section-head"><div><p class="eyebrow">BITTE PRÜFEN</p><h3>Erkannte Laborwerte</h3></div><span class="count" id="candidateCount">0</span></div>
