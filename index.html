@@ -112,6 +112,29 @@
   <div id="documentList" class="stack empty">Noch keine Dokumente hochgeladen.</div>
 </section>
 
+<section id="view-differential" class="view">
+  <div class="section-head"><div><p class="eyebrow">KLINISCHE SYNTHESE</p><h2>Differenzialdiagnose</h2></div><span class="count">BETA</span></div>
+  <div class="notice warn"><strong>Wichtige Einordnung:</strong> Diese Version erstellt noch keine KI-Diagnose und ersetzt keine ärztliche Beurteilung. Sie erkennt einfache Labor-Konstellationen aus deinen gespeicherten, zuvor bestätigten Werten. Fehlende oder nicht bestätigte Daten werden nicht ergänzt.</div>
+  <div class="panel">
+    <h3>Deine dokumentierte Datenbasis</h3>
+    <div id="ddxDataSummary" class="stack small"></div>
+    <p class="tiny muted">Die Auswertung berücksichtigt derzeit gespeicherte Symptome und manuell bestätigte Laborwerte. Dokumente und OCR-Rohtexte werden nicht automatisch als medizinische Evidenz interpretiert.</p>
+    <button id="refreshDdx" class="secondary full" type="button">Auswertung aktualisieren</button>
+  </div>
+  <div class="section-head"><h3>Mögliche Erklärungen / Muster</h3></div>
+  <div id="ddxResults" class="stack"><div class="empty">Noch keine Auswertung vorhanden.</div></div>
+  <div class="panel">
+    <h3>Offene Fragen für die ärztliche Abklärung</h3>
+    <div id="ddxQuestions" class="stack small"></div>
+  </div>
+  <div class="panel">
+    <h3>Eigene ärztliche Einschätzung ergänzen</h3>
+    <label>Diagnosen / Hypothesen<textarea id="ddxClinicianNotes" rows="4" placeholder="z. B. Verdachtsdiagnosen, ärztliche Einschätzung, noch ausstehende Untersuchungen …"></textarea></label>
+    <button id="saveDdxNotes" class="primary full" type="button">Notiz verschlüsselt speichern</button>
+    <p class="tiny muted">Diese Notiz ist deine Dokumentation und wird nicht automatisch als bestätigte Diagnose gewertet.</p>
+  </div>
+</section>
+
 <section id="view-timeline" class="view">
   <div class="section-head"><div><p class="eyebrow">CHRONOLOGIE</p><h2>Zeitachse</h2></div></div>
   <p class="muted">Symptome und Laborwerte werden anhand ihres Datums gemeinsam dargestellt. Dokumente erscheinen ebenfalls in der Chronologie.</p>
@@ -147,11 +170,11 @@
   <button data-view="symptoms" class="tab"><span>＋</span>Symptome</button>
   <button data-view="labs" class="tab"><span>⌁</span>Labor</button>
   <button data-view="documents" class="tab"><span>▤</span>Dokumente</button>
-  <button data-view="timeline" class="tab"><span>◷</span>Zeitachse</button>
+  <button data-view="timeline" class="tab"><span>◷</span>Zeitachse</button>\n  <button data-view="differential" class="tab"><span>⚕</span>Differenzialdiagnose</button>
   <button data-view="settings" class="tab"><span>⚙</span>Mehr</button>
 </nav>
 <div id="toast" class="toast" role="status"></div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" referrerpolicy="no-referrer"></script>\n<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" referrerpolicy="no-referrer"></script>
-<script src="app.js?v=050"></script>
+<script src="app.js?v=060"></script>
 </body></html>

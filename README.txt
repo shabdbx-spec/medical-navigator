@@ -29,3 +29,11 @@ Datenschutz / Sicherheit
 - Es wird keine KI-API verwendet und das Bild wird nicht zur Analyse an einen KI-Dienst gesendet.
 - Die lokale Verschlüsselung ist nicht unabhängig sicherheitsgeprüft. Keine echten Gesundheitsdaten verwenden, bis die Sicherheitsarchitektur professionell geprüft wurde.
 - Öffentliches GitHub-Repository enthält ausschließlich App-Code, niemals persönliche Gesundheitsdaten.
+
+
+VERSION 0.5 – RESPONSIVE LAYOUT
+- Optimized layout for phones, tablets and laptops/desktops.
+- On phones, the compact bottom navigation remains in place.
+- On tablets, content uses the wider available screen.
+- On laptops/desktops (1100px and wider), navigation becomes a persistent left sidebar and the workspace uses a wider content area.
+- Forms and grids adapt to narrow screens; images and previews stay within the viewport.

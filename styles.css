@@ -14,3 +14,79 @@
 .lab-flag{display:inline-block;margin-left:6px;padding:3px 6px;border-radius:6px;background:#573b2b;color:#ffd2a8;font-size:10px}
 .trend-note{font-size:12px;color:var(--muted)}
 .candidate .tiny{overflow-wrap:anywhere}
+
+
+/* Responsive layout: phone, tablet and desktop */
+.app{width:100%;max-width:760px;margin:0 auto}
+main{width:100%;min-width:0}
+.view{min-width:0}
+.panel,.entry,.stat{min-width:0}
+img,canvas,video{max-width:100%;height:auto}
+input,textarea,select{min-width:0;max-width:100%}
+button{touch-action:manipulation}
+.tab{white-space:nowrap}
+
+/* Larger phones */
+@media(max-width:480px){
+  .app{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+  .topbar{padding-left:15px;padding-right:15px}
+  .topbar h1{font-size:18px}
+  main{padding:16px 12px 24px}
+  .welcome h2,.section-head h2{font-size:21px}
+  .stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+  .stat{padding:11px 9px}
+  .stat strong{font-size:21px}
+  .stat span{font-size:10px}
+  .two,.three{grid-template-columns:minmax(0,1fr)}
+  .entry-top{align-items:flex-start}
+  .tabbar{gap:0;padding-left:2px;padding-right:2px}
+  .tab{font-size:8px;padding:5px 1px}
+  .tab span{font-size:19px}
+  .panel{padding:14px}
+  .lock-card{padding:23px}
+}
+
+/* Tablet: use the available width without the phone-sized column */
+@media(min-width:650px) and (max-width:1099px){
+  .app{max-width:100%;padding-bottom:94px}
+  .topbar{padding-left:clamp(24px,4vw,48px);padding-right:clamp(24px,4vw,48px)}
+  main{max-width:1000px;margin:0 auto;padding:28px clamp(24px,4vw,48px) 36px}
+  .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tabbar{width:min(100%,1000px)}
+  .tab{font-size:11px}
+  .tab span{font-size:21px}
+}
+
+/* Laptop and desktop: persistent left navigation and wide workspace */
+@media(min-width:1100px){
+  body{min-height:100vh}
+  .app{max-width:none;width:100%;min-height:100vh;padding:0 0 32px}
+  .topbar{position:sticky;top:0;z-index:4;margin-left:228px;padding:18px 34px;background:#0d1929ed;backdrop-filter:blur(14px)}
+  .topbar h1{font-size:22px}
+  main{margin-left:228px;width:calc(100% - 228px);max-width:1400px;padding:30px 38px 50px}
+  .tabbar{position:fixed;left:0;right:auto;top:0;bottom:0;width:228px;transform:none;border:0;border-right:1px solid var(--line);border-radius:0;padding:28px 14px;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:7px;background:#101d2df5}
+  .tab{flex:none;min-height:48px;display:flex;flex-direction:row;justify-content:flex-start;align-items:center;gap:13px;padding:10px 14px;border-radius:12px;font-size:13px;text-align:left}
+  .tab span{width:25px;font-size:22px;line-height:24px;text-align:center}
+  .tab.active{background:#1b343f}
+  .welcome h2{font-size:29px}
+  .stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+  .stat{padding:19px}
+  .stat strong{font-size:29px}
+  .two{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .three{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .panel{padding:21px}
+  .toast{bottom:24px}
+}
+
+/* Very wide screens: keep reading line lengths comfortable */
+@media(min-width:1500px){
+  main{margin-left:228px;width:calc(100% - 228px);padding-left:54px;padding-right:54px}
+}
+
+/* Differential diagnosis workspace */
+#view-differential .status-row{gap:16px;align-items:flex-start}
+#view-differential .status-row b{color:var(--accent2);text-align:right}
+#ddxResults .entry h4{font-size:16px;margin:6px 0 10px}
+#ddxResults .entry p{font-size:13px;line-height:1.6;margin:8px 0}
+#ddxQuestions .notice{margin:0}
+@media(min-width:1100px){#view-differential .panel{max-width:1100px}#ddxResults{max-width:1100px}}
