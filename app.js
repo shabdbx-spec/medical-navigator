@@ -123,10 +123,12 @@ function findAnalyte(line){
 }
 function extractLabCandidates(text){
  const out=[],seen=new Set();
- const lines=String(text||'').split(/\r?\n/).map(cleanOcrLine).filter(Boolean);
+ let currentPage=null;
+ const lines=String(text||'').split(/\r?\n/).map(raw=>{const pm=raw.match(/^\s*\[Seite\s+(\d+)\]\s*$/i);if(pm){currentPage=Number(pm[1]);return '';}return {text:cleanOcrLine(raw),page:currentPage};}).filter(x=>x&&x.text);
  const num='(?:<=|>=|<|>|≤|≥)?\\s*-?\\d{1,5}(?:[.,]\\d+)?';
  const rangeRe=new RegExp('('+num+')\\s*(?:-|–|—|bis)\\s*('+num+')','i');
- for(const raw of lines){
+ for(const line of lines){
+  const raw=line.text;
   const found=findAnalyte(raw);if(!found)continue;
   let tail=raw.slice(found.index+found.length);
   // Remove the laboratory's internal parameter code (e.g. M01_604), never treat it as a result.
@@ -149,48 +151,65 @@ function extractLabCandidates(text){
   if(!Number.isFinite(numeric)||value.length>16)continue;
   const hasUnit=!!unit&&!/^M0?1/i.test(unit),hasReference=!!refText;
   const confidence=hasUnit&&hasReference?'high':(hasUnit||hasReference)?'medium':'low';
-  const key=(found.canonical+'|'+value+'|'+unit+'|'+refText).toLowerCase();if(seen.has(key))continue;seen.add(key);
-  out.push({name:found.canonical,value,unit,refMin,refMax,refText,selected:false,confidence,flag,raw});
+  const key=(found.canonical+'|'+value+'|'+unit+'|'+refText+'|'+(line.page||'')).toLowerCase();if(seen.has(key))continue;seen.add(key);
+  out.push({name:found.canonical,value,unit,refMin,refMax,refText,selected:false,confidence,flag,raw,page:line.page});
  }
  return out.slice(0,250);
 }
 
-async function readPdfText(file){
+async function loadPdf(file){
  if(!window.pdfjsLib)throw new Error('PDF-Auswertung konnte nicht geladen werden. Internetverbindung prüfen und Seite neu laden.');
  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
- const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;let all='';
- for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n),content=await page.getTextContent();let line='';
-  for(const item of content.items){if(item.str)line+=item.str+' ';if(item.hasEOL){all+=line.trim()+'\n';line=''}}
-  if(line.trim())all+=line.trim()+'\n';
+ return await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+}
+async function readPdfTextPages(pdf){
+ const pages=[];
+ for(let n=1;n<=pdf.numPages;n++){
+  const page=await pdf.getPage(n),content=await page.getTextContent();let lines=[],line='';
+  for(const item of content.items){if(item.str)line+=item.str+' ';if(item.hasEOL){if(line.trim())lines.push(line.trim());line=''}}
+  if(line.trim())lines.push(line.trim());
+  pages.push(lines.join('\n'));
  }
- return all.trim();
+ return pages;
 }
-async function readScannedPdfWithOcr(file){
- if(!window.pdfjsLib||!window.Tesseract)throw new Error('PDF- oder OCR-Bibliothek nicht geladen.');
- pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
- const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;let all='';
- const maxPages=Math.min(pdf.numPages,40);
- for(let n=1;n<=maxPages;n++){setExtractStatus(`Scan-OCR: Seite ${n} von ${maxPages} …`);const page=await pdf.getPage(n);const viewport=page.getViewport({scale:1.8});const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;const blob=await new Promise(r=>canvas.toBlob(r,'image/png'));const result=await Tesseract.recognize(blob,'deu+eng',{tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});all+=`\n[Seite ${n}]\n${result.data.text||''}`;canvas.width=canvas.height=1;}
- return all.trim();
+function ocrTextScore(text){
+ const t=String(text||'').trim();if(!t)return 0;
+ const words=(t.match(/[A-Za-zÄÖÜäöüß]{2,}/g)||[]).length;
+ const digits=(t.match(/\d/g)||[]).length;
+ const candidates=extractLabCandidates(t).length;
+ const replacement=(t.match(/[�□]/g)||[]).length;
+ return Math.min(t.length,5000)*.012+words*.7+digits*.35+candidates*5-replacement*8;
 }
-function pdfTextQuality(text){
- const t=String(text||'');
- const candidates=extractLabCandidates(t);
- const withRefs=candidates.filter(c=>c.refMin||c.refMax||c.refText).length;
- const withUnits=candidates.filter(c=>c.unit).length;
- const analyteHits=LAB_ALIASES.filter(([name,aliases])=>aliases.some(a=>new RegExp('(^|[^a-z0-9])'+a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^a-z0-9])','i').test(t))).length;
- return {score: candidates.length*2+withRefs*3+withUnits+analyteHits*2, candidates, withRefs, analyteHits};
+async function recognizePdfPage(page,n,total){
+ const viewport=page.getViewport({scale:2.15});
+ const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+ await page.render({canvasContext:canvas.getContext('2d',{willReadFrequently:true}),viewport}).promise;
+ const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Seite '+n+' konnte nicht gerendert werden.')),'image/png'));
+ const passes=[];
+ for(const mode of ['6','4','11']){
+  setExtractStatus(`OCR: Seite ${n}/${total} · Erkennungsdurchlauf ${passes.length+1}/3 …`);
+  const result=await Tesseract.recognize(blob,'deu+eng',{tessedit_pageseg_mode:mode,preserve_interword_spaces:'1',user_defined_dpi:'300'});
+  passes.push({text:result.data.text||'',mode,score:ocrTextScore(result.data.text||'')});
+ }
+ canvas.width=canvas.height=1;
+ passes.sort((a,b)=>b.score-a.score);
+ return passes[0];
 }
 async function readPdfSmart(file){
- setExtractStatus('PDF-Text wird zuerst direkt ausgelesen …');
- const textLayer=await readPdfText(file);
- const q=pdfTextQuality(textLayer);
- // Scanned PDFs and PDFs with broken/fragmented text layers need image OCR as a fallback.
- if(q.candidates.length>=4 && q.withRefs>=2 && q.analyteHits>=3) return {text:textLayer,method:'PDF-Textebene'};
- setExtractStatus('Textebene unvollständig – Seiten werden zusätzlich per OCR gelesen …');
- const scanned=await readScannedPdfWithOcr(file);
- const sq=pdfTextQuality(scanned);
- return sq.score>q.score?{text:scanned,method:'PDF-Scan-OCR'}:{text:textLayer,method:'PDF-Textebene (OCR-Fallback geprüft)'};
+ if(!window.Tesseract)throw new Error('OCR-Bibliothek konnte nicht geladen werden. Internetverbindung prüfen und Seite neu laden.');
+ setExtractStatus('PDF wird seitenweise analysiert …');
+ const pdf=await loadPdf(file),textPages=await readPdfTextPages(pdf),chosen=[],pageStats=[];
+ for(let n=1;n<=pdf.numPages;n++){
+  const text=textPages[n-1]||'',textScore=ocrTextScore(text);
+  // Auch eine vorhandene Textebene wird geprüft: Scan-PDFs können eine leere oder defekte Textebene enthalten.
+  const page=await pdf.getPage(n),ocr=await recognizePdfPage(page,n,pdf.numPages);
+  const useOcr=ocr.score>Math.max(3,textScore*1.12)||text.length<35;
+  const best=useOcr?ocr.text:text;
+  chosen.push(`[Seite ${n}]\n${best}`);
+  pageStats.push({page:n,method:useOcr?`OCR PSM ${ocr.mode}`:'PDF-Textebene',textChars:text.length,ocrScore:Math.round(ocr.score)});
+ }
+ const combined=chosen.join('\n\n');
+ return {text:combined,method:'Seitenweise Hybrid-OCR',pageCount:pdf.numPages,processedPages:pageStats.length,pageStats};
 }
 function renderExtractionReview(){
  const box=$('#extractionReview'),list=$('#candidateList');if(!pendingExtraction){box.classList.add('hidden');return}
@@ -220,14 +239,14 @@ function renderLabs(){
   const delta=(prev&&v!==null&&pv!==null)?` · ${v>pv?'↑':v<pv?'↓':'→'} ${Math.abs(v-pv).toFixed(2)} gegenüber ${fmt(prev.date)}`:'';
   const low=numericValue(x.refMin),high=numericValue(x.refMax);
   const out=(v!==null&&((low!==null&&v<low)||(high!==null&&v>high)));
-  return `<article class="entry"><div class="entry-top"><div><h4>${escapeHTML(x.name)}</h4><div class="meta">${fmt(x.date)}${x.source?' · '+escapeHTML(x.source):''}</div></div><strong>${escapeHTML(x.value)} ${escapeHTML(x.unit)}</strong></div>
+  return `<article class="entry"><div class="entry-top"><div><h4>${escapeHTML(x.name)}</h4><div class="meta">${fmt(x.date)}${x.source?' · '+escapeHTML(x.source):''}${x.sourcePage?' · S. '+escapeHTML(x.sourcePage):''}</div></div><strong>${escapeHTML(x.value)} ${escapeHTML(x.unit)}</strong></div>
   <p>Referenz: ${x.refMin||x.refMax?`${escapeHTML(x.refMin||'—')} bis ${escapeHTML(x.refMax||'—')} ${escapeHTML(x.unit)}`:'nicht angegeben'} ${out?'<span class="lab-flag">Außerhalb des angegebenen Referenzbereichs</span>':''}</p>
   ${prev?`<p class="trend-note">Vorheriger Wert: ${escapeHTML(prev.value)} ${escapeHTML(prev.unit)} (${fmt(prev.date)})${delta}</p>`:'<p class="trend-note">Noch kein vergleichbarer früherer Messwert.</p>'}
   ${x.notes?`<p>${escapeHTML(x.notes)}</p>`:''}<div class="entry-actions"><button class="small-btn" data-delete="labs" data-id="${x.id}">Eintrag löschen</button></div></article>`;
  }).join(''):emptyHTML('Noch keine Laborwerte erfasst.');
 }
 
-function renderDocs(){const arr=[...vault.documents].sort((a,b)=>b.date.localeCompare(a.date));$('#docCount').textContent=arr.length;$('#documentList').innerHTML=arr.length?arr.map(x=>`<article class="entry"><div class="entry-top"><div><h4>▤ ${escapeHTML(x.name)}</h4><div class="meta">${fmt(x.date)} · ${escapeHTML(x.type)} · ${formatBytes(x.size)}${x.extractionStatus?' · '+escapeHTML(x.extractionStatus):''}${x.location?' · '+escapeHTML(x.location):''}</div></div></div><div class="entry-actions"><button class="small-btn" data-reprocess="${x.id}">Erneut auslesen</button><button class="small-btn" data-download="${x.id}">Datei öffnen / exportieren</button>${(x.ocrText||x.extractedText)?`<button class="small-btn" data-showtext="${x.id}">Erkannten Text ansehen</button>`:'' }<button class="small-btn danger" data-delete="documents" data-id="${x.id}">Löschen</button></div></article>`).join(''):emptyHTML('Noch keine Dokumente hochgeladen.')}
+function renderDocs(){const arr=[...vault.documents].sort((a,b)=>b.date.localeCompare(a.date));$('#docCount').textContent=arr.length;$('#documentList').innerHTML=arr.length?arr.map(x=>`<article class="entry"><div class="entry-top"><div><h4>▤ ${escapeHTML(x.name)}</h4><div class="meta">${fmt(x.date)} · ${escapeHTML(x.type)} · ${formatBytes(x.size)}${x.extractionStatus?' · '+escapeHTML(x.extractionStatus):''}${x.pageCount?` · ${x.processedPages||0}/${x.pageCount} Seiten`:''}${x.location?' · '+escapeHTML(x.location):''}</div></div></div><div class="entry-actions"><button class="small-btn" data-reprocess="${x.id}">Erneut auslesen</button><button class="small-btn" data-download="${x.id}">Datei öffnen / exportieren</button>${(x.ocrText||x.extractedText)?`<button class="small-btn" data-showtext="${x.id}">Erkannten Text ansehen</button>`:'' }<button class="small-btn danger" data-delete="documents" data-id="${x.id}">Löschen</button></div></article>`).join(''):emptyHTML('Noch keine Dokumente hochgeladen.')}
 function formatBytes(n){if(n<1024)return n+' B';return (n/1024).toFixed(1)+' KB'}
 function renderInvestigations(){vault.investigations ||= [];const labels={no_evidence:'Kein Hinweis in dieser Untersuchung',excluded:'Ärztlich hinreichend ausgeschlossen',less_likely:'Eher unwahrscheinlich',partial:'Teilweise geprüft',open:'Weiterhin offen'};const el=$('#investigationList');if(!el)return;el.innerHTML=vault.investigations.length?[...vault.investigations].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<article class="entry"><div class="entry-top"><div><h4>${escapeHTML(x.test)}</h4><div class="meta">${fmt(x.date)} · ${escapeHTML(labels[x.status]||x.status)}</div></div></div>${x.conditions?`<p><strong>Fragestellung:</strong> ${escapeHTML(x.conditions)}</p>`:''}${x.result?`<p>${escapeHTML(x.result)}</p>`:''}<div class="entry-actions"><button class="small-btn" data-delete="investigations" data-id="${x.id}">Eintrag löschen</button></div></article>`).join(''):emptyHTML('Noch keine Untersuchungen dokumentiert.');}
 function renderTimeline(){const items=[...vault.symptoms.map(x=>({...x,kind:'Symptom',title:x.name,detail:`Stärke ${x.severity}/10${x.notes?' · '+x.notes:''}`})),...vault.labs.map(x=>({...x,kind:'Laborwert',title:x.name,detail:`${x.value} ${x.unit}${x.source?' · '+x.source:''}`})),...vault.documents.map(x=>({...x,kind:'Dokument',title:x.name,detail:x.type})),...(vault.investigations||[]).map(x=>({...x,kind:'Untersuchung',title:x.test,detail:x.result||x.conditions||''}))].sort((a,b)=>b.date.localeCompare(a.date));$('#timelineList').innerHTML=items.length?items.map(x=>`<article class="timeline-item"><div class="date">${fmt(x.date)} · ${x.kind}</div><h4>${escapeHTML(x.title)}</h4><p>${escapeHTML(x.detail||'')}</p></article>`).join(''):emptyHTML('Die Zeitachse füllt sich, sobald du Symptome, Laborwerte oder Dokumente ergänzt.')}
@@ -351,11 +370,11 @@ $('#fileInput').addEventListener('change',async e=>{
    const data=await file.arrayBuffer(),doc={id:crypto.randomUUID(),name:file.name,size:file.size,type:$('#docType').value==='Automatisch erkennen'?'PDF-Dokument':$('#docType').value,date:today(),mime:file.type||'application/pdf',data:b64(data),extractionStatus:'nicht ausgewertet'};
    setExtractStatus('PDF wird lokal im Browser gelesen: '+file.name);
    try{
-    const pdfRead=await readPdfSmart(file),text=pdfRead.text,candidates=extractLabCandidates(text);doc.extractedText=text.slice(0,200000);doc.extractionMethod=pdfRead.method;
+    const pdfRead=await readPdfSmart(file),text=pdfRead.text,candidates=extractLabCandidates(text);doc.extractedText=text.slice(0,1500000);doc.extractionMethod=pdfRead.method;doc.pageCount=pdfRead.pageCount;doc.processedPages=pdfRead.processedPages;doc.pageStats=pdfRead.pageStats;
     const high=candidates.filter(c=>c.confidence==='high'),uncertain=candidates.filter(c=>c.confidence!=='high');const docDate=parseGermanDate(text)||doc.date;
     doc.ocrCandidateCount=candidates.length;doc.ocrUncertainCount=uncertain.length;doc.extractionStatus=`${pdfRead.method}: ${high.length} Werte mit hoher technischer Sicherheit übernommen; ${uncertain.length} unsichere Vorschläge zurückgehalten`;
-    vault.documents.push(doc);for(const c of high){vault.labs.push({id:crypto.randomUUID(),name:c.name,value:normalizeNumber(c.value),unit:c.unit||'',date:docDate,refMin:c.refMin||'',refMax:c.refMax||'',refText:c.refText||'',source:file.name,sourceDocumentId:doc.id,ocrConfidence:'high',ocrFlag:c.flag||'',notes:'Automatisch aus PDF-OCR übernommen; nicht unabhängig medizinisch validiert.'});}await save();
-    setExtractStatus(candidates.length?`${pdfRead.method}: ${high.length} Werte mit hoher technischer Sicherheit übernommen; ${uncertain.length} unsichere Vorschläge zurückgehalten.`:'PDF gespeichert, aber keine ausreichend sicheren Laborzeilen erkannt.',!candidates.length||uncertain.length>0);
+    vault.documents.push(doc);for(const c of high){vault.labs.push({id:crypto.randomUUID(),name:c.name,value:normalizeNumber(c.value),unit:c.unit||'',date:docDate,refMin:c.refMin||'',refMax:c.refMax||'',refText:c.refText||'',source:file.name,sourceDocumentId:doc.id,sourcePage:c.page||'',ocrConfidence:'high',ocrFlag:c.flag||'',notes:'Automatisch aus PDF-OCR übernommen; nicht unabhängig medizinisch validiert.'});}await save();
+    setExtractStatus(candidates.length?`${pdfRead.method}: ${pdfRead.processedPages}/${pdfRead.pageCount} Seiten verarbeitet; ${high.length} Werte mit hoher technischer Sicherheit übernommen; ${uncertain.length} unsichere Vorschläge zurückgehalten.`:`PDF gespeichert; ${pdfRead.processedPages}/${pdfRead.pageCount} Seiten verarbeitet, aber keine ausreichend sicheren Laborzeilen erkannt.`,!candidates.length||uncertain.length>0);
    }catch(err){vault.documents.push(doc);await save();setExtractStatus('PDF gespeichert, aber nicht ausgelesen: '+err.message,true)}
   }else{
    const data=await file.arrayBuffer();vault.documents.push({id:crypto.randomUUID(),name:file.name,size:file.size,type:$('#docType').value==='Automatisch erkennen'?'Sonstiges':$('#docType').value,date:today(),mime:file.type||'application/octet-stream',data:b64(data),extractionStatus:'Datei archiviert'});await save();toast(file.name+' archiviert.');
@@ -396,7 +415,7 @@ $('#confirmExtract').addEventListener('click',async()=>{
 });
 $('#discardExtract').addEventListener('click',()=>{pendingExtraction=null;renderExtractionReview();toast('Vorschläge verworfen. Das Originaldokument bleibt gespeichert.')});
 
-document.addEventListener('click',async e=>{const rp=e.target.closest('[data-reprocess]');if(rp){const d=vault.documents.find(x=>x.id===rp.dataset.reprocess);if(!d||!d.data){toast('Dateiinhalt fehlt im Archiv.');return}try{rp.disabled=true;rp.textContent='Lese aus …';const blob=new Blob([un64(d.data)],{type:d.mime||'application/octet-stream'});let text='';if((d.mime||'').startsWith('image/')||d.kind==='image'){text=await ocrImage(blob);d.ocrText=text;}else if((d.mime||'').includes('pdf')||d.name.toLowerCase().endsWith('.pdf')){const pdfRead=await readPdfSmart(blob);text=pdfRead.text;d.extractionMethod=pdfRead.method;d.extractedText=text.slice(0,200000);}else{toast('Erneutes Auslesen ist derzeit für Bilder und PDFs verfügbar.');return}const candidates=extractLabCandidates(text);d.extractionStatus=text.trim()?`Erneut ausgelesen (${d.extractionMethod||'PDF'}) · ${candidates.length} mögliche Laborwerte (ungeprüft)`:'Kein lesbarer Text erkannt';await save();renderDocs();if(candidates.length){const date=parseGermanDate(text)||d.date;const high=candidates.filter(c=>c.confidence==='high');const uncertain=candidates.filter(c=>c.confidence!=='high');d.ocrCandidateCount=candidates.length;d.ocrUncertainCount=uncertain.length;for(const c of high){vault.labs.push({id:crypto.randomUUID(),name:c.name,value:normalizeNumber(c.value),unit:c.unit||'',date,refMin:c.refMin||'',refMax:c.refMax||'',refText:c.refText||'',source:d.name,sourceDocumentId:d.id,ocrConfidence:'high',ocrFlag:c.flag||'',notes:'Automatisch aus OCR übernommen; nicht unabhängig medizinisch validiert.'});}d.extractionStatus=`Erneut ausgelesen: ${high.length} technisch sichere Werte übernommen; ${uncertain.length} unsichere Vorschläge zurückgehalten`;await save();setExtractStatus(`${high.length} Werte mit hoher technischer OCR-Sicherheit übernommen; ${uncertain.length} unsichere Vorschläge nicht als Laborwerte übernommen.`,uncertain.length>0);}else setExtractStatus('Auslesen abgeschlossen, aber keine sicheren Laborwerte erkannt. Der erkannte Text bleibt beim Dokument gespeichert.',true);toast('Befund erneut ausgelesen.');}catch(err){toast('Auslesen fehlgeschlagen: '+err.message)}finally{if(rp.isConnected){rp.disabled=false;rp.textContent='Erneut auslesen'}}return}const del=e.target.closest('[data-delete]');if(del){if(!confirm('Diesen Eintrag wirklich löschen?'))return;vault[del.dataset.delete]=vault[del.dataset.delete].filter(x=>x.id!==del.dataset.id);await save();toast('Eintrag gelöscht.')}const st=e.target.closest('[data-showtext]');if(st){const d=vault.documents.find(x=>x.id===st.dataset.showtext);if(d)alert(d.ocrText||d.extractedText||'Kein Text vorhanden.')}const dl=e.target.closest('[data-download]');if(dl){const d=vault.documents.find(x=>x.id===dl.dataset.download);if(!d)return;const bytes=un64(d.data);const url=URL.createObjectURL(new Blob([bytes],{type:d.mime}));const a=document.createElement('a');a.href=url;a.download=d.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}});
+document.addEventListener('click',async e=>{const rp=e.target.closest('[data-reprocess]');if(rp){const d=vault.documents.find(x=>x.id===rp.dataset.reprocess);if(!d||!d.data){toast('Dateiinhalt fehlt im Archiv.');return}try{rp.disabled=true;rp.textContent='Lese aus …';const blob=new Blob([un64(d.data)],{type:d.mime||'application/octet-stream'});let text='';if((d.mime||'').startsWith('image/')||d.kind==='image'){text=await ocrImage(blob);d.ocrText=text;}else if((d.mime||'').includes('pdf')||d.name.toLowerCase().endsWith('.pdf')){const pdfRead=await readPdfSmart(blob);text=pdfRead.text;d.extractionMethod=pdfRead.method;d.extractedText=text.slice(0,1500000);d.pageCount=pdfRead.pageCount;d.processedPages=pdfRead.processedPages;d.pageStats=pdfRead.pageStats;}else{toast('Erneutes Auslesen ist derzeit für Bilder und PDFs verfügbar.');return}const candidates=extractLabCandidates(text);d.extractionStatus=text.trim()?`Erneut ausgelesen (${d.extractionMethod||'PDF'}) · ${d.processedPages?`${d.processedPages}/${d.pageCount} Seiten · `:''}${candidates.length} mögliche Laborwerte (ungeprüft)`:'Kein lesbarer Text erkannt';await save();renderDocs();if(candidates.length){const date=parseGermanDate(text)||d.date;const high=candidates.filter(c=>c.confidence==='high');const uncertain=candidates.filter(c=>c.confidence!=='high');d.ocrCandidateCount=candidates.length;d.ocrUncertainCount=uncertain.length;for(const c of high){vault.labs.push({id:crypto.randomUUID(),name:c.name,value:normalizeNumber(c.value),unit:c.unit||'',date,refMin:c.refMin||'',refMax:c.refMax||'',refText:c.refText||'',source:d.name,sourceDocumentId:d.id,sourcePage:c.page||'',ocrConfidence:'high',ocrFlag:c.flag||'',notes:'Automatisch aus OCR übernommen; nicht unabhängig medizinisch validiert.'});}d.extractionStatus=`Erneut ausgelesen: ${d.processedPages||'—'}/${d.pageCount||'—'} Seiten; ${high.length} technisch sichere Werte übernommen; ${uncertain.length} unsichere Vorschläge zurückgehalten`;await save();setExtractStatus(`${high.length} Werte mit hoher technischer OCR-Sicherheit übernommen; ${uncertain.length} unsichere Vorschläge nicht als Laborwerte übernommen.`,uncertain.length>0);}else setExtractStatus('Auslesen abgeschlossen, aber keine sicheren Laborwerte erkannt. Der erkannte Text bleibt beim Dokument gespeichert.',true);toast('Befund erneut ausgelesen.');}catch(err){toast('Auslesen fehlgeschlagen: '+err.message)}finally{if(rp.isConnected){rp.disabled=false;rp.textContent='Erneut auslesen'}}return}const del=e.target.closest('[data-delete]');if(del){if(!confirm('Diesen Eintrag wirklich löschen?'))return;vault[del.dataset.delete]=vault[del.dataset.delete].filter(x=>x.id!==del.dataset.id);await save();toast('Eintrag gelöscht.')}const st=e.target.closest('[data-showtext]');if(st){const d=vault.documents.find(x=>x.id===st.dataset.showtext);if(d)alert(d.ocrText||d.extractedText||'Kein Text vorhanden.')}const dl=e.target.closest('[data-download]');if(dl){const d=vault.documents.find(x=>x.id===dl.dataset.download);if(!d)return;const bytes=un64(d.data);const url=URL.createObjectURL(new Blob([bytes],{type:d.mime}));const a=document.createElement('a');a.href=url;a.download=d.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}});
 $$('.tab').forEach(t=>t.addEventListener('click',()=>showView(t.dataset.view)));
 $('#lockBtn').addEventListener('click',()=>{cryptoKey=null;vault={symptoms:[],labs:[],documents:[]};$('#app').classList.add('hidden');$('#lockScreen').classList.remove('hidden');$('#lockIntro').textContent='Gib dein Passwort ein, um deinen lokalen Datentresor zu öffnen.';$('#passwordLabel').textContent='Passwort';$('#unlockBtn').textContent='Datentresor öffnen';$('#passwordInput').autocomplete='current-password'});
 $('#exportBtn').addEventListener('click',async()=>{const blob=await seal(vault);const meta=await getMeta();const backup={format:'medical-navigator-encrypted-backup',version:1,salt:meta.salt,iv:blob.iv,data:blob.data,createdAt:new Date().toISOString()};const url=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='medical-navigator-backup.mnbackup';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);toast('Verschlüsseltes Backup erstellt.')});
