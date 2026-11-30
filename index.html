@@ -128,6 +128,18 @@
     <div id="ddxQuestions" class="stack small"></div>
   </div>
   <div class="panel">
+    <h3>KI-gestützte Differenzialanalyse</h3>
+    <p class="muted small">Sendet nur die ausgewählten, gespeicherten Symptome und Laborwerte an deinen Cloudflare-Worker. Originalbilder und Dokumente werden nicht übertragen. Prüfe die Angaben und stimme jeder Analyse ausdrücklich zu.</p>
+    <label>Cloudflare-Worker-URL<input id="aiEndpoint" type="url" placeholder="https://medical-navigator-api.DEINNAME.workers.dev"></label>
+    <label>Zugangstoken<input id="aiToken" type="password" autocomplete="off" placeholder="Dein selbst gesetztes Cloudflare-Token"></label>
+    <label class="checkline"><input id="aiConsent" type="checkbox"> Ich möchte die unten aufgeführten medizinischen Daten für diese Analyse an Cloudflare Workers AI übertragen.</label>
+    <div id="aiPayloadPreview" class="notice small">Noch keine Datenvorschau.</div>
+    <button id="runAiAnalysis" class="primary full" type="button">KI-Differenzialanalyse starten</button>
+    <div id="aiStatus" class="tiny muted" aria-live="polite"></div>
+    <div id="aiResults" class="stack"></div>
+    <p class="tiny muted">Die KI kann Fehler machen, wichtige Ursachen übersehen oder falsche Vorschläge machen. Sie stellt keine Diagnose und ersetzt keine ärztliche Beurteilung. Bei akuten oder schweren Beschwerden medizinische Hilfe holen.</p>
+  </div>
+  <div class="panel">
     <h3>Eigene ärztliche Einschätzung ergänzen</h3>
     <label>Diagnosen / Hypothesen<textarea id="ddxClinicianNotes" rows="4" placeholder="z. B. Verdachtsdiagnosen, ärztliche Einschätzung, noch ausstehende Untersuchungen …"></textarea></label>
     <button id="saveDdxNotes" class="primary full" type="button">Notiz verschlüsselt speichern</button>

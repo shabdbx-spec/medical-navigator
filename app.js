@@ -234,7 +234,47 @@ function renderDifferential(){
  $('#ddxClinicianNotes').value=vault.ddxClinicianNotes||'';
 }
 
-function renderAll(){$('#statSymptoms').textContent=vault.symptoms.length;$('#statLabs').textContent=vault.labs.length;$('#statDocs').textContent=vault.documents.length;renderSymptoms();renderLabs();renderDocs();renderTimeline();renderDifferential();const recent=[...vault.symptoms.map(x=>({...x,kind:'Symptom',title:x.name})),...vault.labs.map(x=>({...x,kind:'Laborwert',title:x.name})),...vault.documents.map(x=>({...x,kind:'Dokument',title:x.name}))].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);$('#recentList').className=recent.length?'stack':'stack empty';$('#recentList').innerHTML=recent.length?recent.map(x=>`<article class="entry"><div class="meta">${fmt(x.date)} · ${x.kind}</div><h4>${escapeHTML(x.title)}</h4></article>`).join(''):'Noch keine Einträge. Beginne mit einem Symptom oder Befund.'}
+
+// Cloudflare Workers AI: explicit one-shot transmission of selected structured data only.
+function aiConfigLoad(){
+ try{const c=JSON.parse(localStorage.getItem('mn_ai_config')||'{}');$('#aiEndpoint').value=c.endpoint||'';$('#aiToken').value=c.token||'';}catch{}
+}
+function aiPayload(){
+ const labs=(vault.labs||[]).map(x=>({parameter:x.name,value:x.value,unit:x.unit||'',date:x.date||'',reference_min:x.refMin||'',reference_max:x.refMax||'',source:x.source||''}));
+ const symptoms=(vault.symptoms||[]).map(x=>({symptom:x.name||'',date:x.date||'',notes:x.notes||''}));
+ return {language:'de',labs,symptoms,clinician_notes:vault.ddxClinicianNotes||''};
+}
+function aiPreview(){
+ const d=aiPayload();
+ $('#aiPayloadPreview').textContent=`Übertragen werden: ${d.labs.length} Laborwerte, ${d.symptoms.length} Symptome und ${d.clinician_notes?'ärztliche Notizen':''}. Keine Originalbilder, PDFs, Namen oder Dokumentdateien.`;
+}
+aiConfigLoad();
+$('#aiEndpoint').addEventListener('change',()=>{localStorage.setItem('mn_ai_config',JSON.stringify({endpoint:$('#aiEndpoint').value.trim(),token:$('#aiToken').value}));});
+$('#aiToken').addEventListener('change',()=>{localStorage.setItem('mn_ai_config',JSON.stringify({endpoint:$('#aiEndpoint').value.trim(),token:$('#aiToken').value}));});
+$('#runAiAnalysis').addEventListener('click',async()=>{
+ const endpoint=$('#aiEndpoint').value.trim().replace(/\/+$/,'');
+ const token=$('#aiToken').value.trim();
+ if(!endpoint||!/^https:\/\/[^ ]+/.test(endpoint)){toast('Bitte eine gültige HTTPS-Worker-URL eintragen.');return}
+ if(!token){toast('Bitte dein Cloudflare-Zugangstoken eintragen.');return}
+ if(!$('#aiConsent').checked){toast('Bitte die Datenübertragung ausdrücklich bestätigen.');return}
+ const payload=aiPayload();
+ if(!payload.labs.length&&!payload.symptoms.length&&!payload.clinician_notes){toast('Es sind noch keine Daten für die Analyse gespeichert.');return}
+ if(payload.labs.length>500||payload.symptoms.length>300){toast('Zu viele Einträge. Bitte Zeitraum bzw. Auswahl eingrenzen.');return}
+ localStorage.setItem('mn_ai_config',JSON.stringify({endpoint,token}));
+ $('#aiStatus').textContent='Analyse läuft. Die ausgewählten Daten werden jetzt übertragen …';
+ $('#runAiAnalysis').disabled=true;$('#aiResults').innerHTML='';
+ try{
+  const res=await fetch(endpoint+'/analyze',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(payload)});
+  const data=await res.json();
+  if(!res.ok)throw new Error(data.error||`HTTP ${res.status}`);
+  $('#aiResults').innerHTML=`<article class="entry"><div class="meta">KI-Auswertung · ${escapeHTML(data.model||'Cloudflare Workers AI')}</div><div class="aiMarkdown">${escapeHTML(data.analysis||'Keine Analyse zurückgegeben.').replace(/\n/g,'<br>')}</div></article>`;
+  $('#aiStatus').textContent='Analyse abgeschlossen. Bitte kritisch prüfen; sie ist keine Diagnose.';
+ }catch(err){$('#aiStatus').textContent='Fehler bei der KI-Anfrage: '+err.message;}
+ finally{$('#runAiAnalysis').disabled=false;$('#aiConsent').checked=false;aiPreview();}
+});
+$('#refreshDdx').addEventListener('click',()=>{renderDifferential();aiPreview();toast('Auswertung aktualisiert.');});
+
+function renderAll(){$('#statSymptoms').textContent=vault.symptoms.length;$('#statLabs').textContent=vault.labs.length;$('#statDocs').textContent=vault.documents.length;renderSymptoms();renderLabs();renderDocs();renderTimeline();renderDifferential();if($('#aiPayloadPreview'))aiPreview();const recent=[...vault.symptoms.map(x=>({...x,kind:'Symptom',title:x.name})),...vault.labs.map(x=>({...x,kind:'Laborwert',title:x.name})),...vault.documents.map(x=>({...x,kind:'Dokument',title:x.name}))].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);$('#recentList').className=recent.length?'stack':'stack empty';$('#recentList').innerHTML=recent.length?recent.map(x=>`<article class="entry"><div class="meta">${fmt(x.date)} · ${x.kind}</div><h4>${escapeHTML(x.title)}</h4></article>`).join(''):'Noch keine Einträge. Beginne mit einem Symptom oder Befund.'}
 function showView(name){$$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+name));$$('.tab').forEach(t=>t.classList.toggle('active',t.dataset.view===name));window.scrollTo(0,0)}
 function setupDefaults(){$('#symptomForm [name=date]').value=today();$('#labForm [name=date]').value=today()}
 async function setupOrUnlock(){await openDB();const existing=await getVault();const lock=$('#lockScreen'),app=$('#app');if(existing){$('#lockIntro').textContent='Gib dein Passwort ein, um deinen lokalen Datentresor zu öffnen.';$('#passwordLabel').textContent='Passwort';$('#passwordInput').autocomplete='current-password';$('#unlockBtn').textContent='Datentresor öffnen';}$('#unlockBtn').onclick=async()=>{const p=$('#passwordInput').value;if(p.length<10){$('#lockError').textContent='Bitte mindestens 10 Zeichen verwenden.';return}try{if(existing){const meta=await getMeta();cryptoKey=await derive(p,un64(meta.salt));vault=await openSealed(existing); }else{const salt=crypto.getRandomValues(new Uint8Array(16));cryptoKey=await derive(p,salt);await putMeta({salt:b64(salt)});vault={symptoms:[],labs:[],documents:[]};await save()}lock.classList.add('hidden');app.classList.remove('hidden');$('#passwordInput').value='';setupDefaults();renderAll()}catch(e){$('#lockError').textContent='Passwort falsch oder Datensatz beschädigt. Bitte erneut versuchen.'}}}

@@ -90,3 +90,9 @@ button{touch-action:manipulation}
 #ddxResults .entry p{font-size:13px;line-height:1.6;margin:8px 0}
 #ddxQuestions .notice{margin:0}
 @media(min-width:1100px){#view-differential .panel{max-width:1100px}#ddxResults{max-width:1100px}}
+
+.aiMarkdown{white-space:normal;line-height:1.65;overflow-wrap:anywhere}
+#aiPayloadPreview{overflow-wrap:anywhere}
+.checkline{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.45}
+.checkline input{width:auto;min-width:18px;margin-top:2px}
+#aiEndpoint,#aiToken{width:100%;min-width:0}
