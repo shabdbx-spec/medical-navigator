@@ -1,5 +1,5 @@
 const DB='medicalNavigatorVault', STORE='vault', KEY='main';
-let db, cryptoKey=null, vault={symptoms:[],labs:[],documents:[]};
+let db, cryptoKey=null, vault={symptoms:[],labs:[],documents:[],chat:[]};
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const today=()=>new Date().toISOString().slice(0,10);
 function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE);r.onsuccess=()=>{db=r.result;resolve(db)};r.onerror=()=>reject(r.error)})}
@@ -136,30 +136,33 @@ function findAnalyte(line){
 function extractLabCandidates(text){
  const out=[],seen=new Set();
  const lines=String(text||'').split(/\r?\n/).map(cleanOcrLine).filter(Boolean);
- const numRe=/-?\d{1,5}(?:[.,]\d+)?/g;
+ const num='(?:<|<=|>|>=)?\\s*-?\\d{1,5}(?:[.,]\\d+)?';
+ const rangeRe=new RegExp('('+num+')\\s*(?:-|–|—|bis)\\s*('+num+')','i');
+ const valueRe=new RegExp('^\\s*('+num+')','i');
  for(const raw of lines){
-  const found=findAnalyte(raw);
-  if(!found)continue;
-  const tail=raw.slice(found.index+found.length);
-  const matches=[...tail.matchAll(numRe)];
-  if(!matches.length)continue;
-  const first=matches[0],value=first[0].replace(',','.');
-  // Skip obvious dates, reference-only lines, and impossible OCR fragments.
-  const before=tail.slice(0,first.index).trim();
-  const after=tail.slice(first.index+first[0].length);
-  let unit=(before+' '+(after.match(/^\s*([a-zA-Zµμ%/³^0-9.*]+)\b/)||[])[1]).trim();
-  unit=unit.replace(/\s+/g,' ').slice(0,18);
-  let refMin='',refMax='';
-  const restNums=matches.slice(1).map(m=>m[0].replace(',','.'));
-  if(restNums.length>=2){
-   const a=Number(restNums[0]),b=Number(restNums[1]);
-   if(Number.isFinite(a)&&Number.isFinite(b)&&a<=b){refMin=restNums[0];refMax=restNums[1];}
-  }
-  const key=(found.canonical+'|'+value+'|'+unit).toLowerCase();
+  const found=findAnalyte(raw); if(!found)continue;
+  const tail=raw.slice(found.index+found.length).replace(/^\s*(?:M0?1[_ ]?\\d+)?\\s*/i,'');
+  const vm=valueRe.exec(tail); if(!vm)continue;
+  let value=vm[1].replace(/\s/g,'').replace(',','.');
+  const rest=tail.slice(vm[0].length);
+  const rm=rangeRe.exec(rest);
+  let refMin='',refMax='',refText='';
+  if(rm){refMin=rm[1].replace(',','.').replace(/\s/g,'');refMax=rm[2].replace(',','.').replace(/\s/g,'');refText=rm[0].trim();} else {const singleRef=rest.match(/(?:<=|>=|<|>|≤|≥)\s*\d{1,5}(?:[.,]\d+)?/);if(singleRef)refText=singleRef[0].trim();}
+  const unitMatch=rest.match(/^\s*([a-zA-Zµμ%/³^]+(?:\s*\w+)?)/);
+  let unit=unitMatch?unitMatch[1].trim():'';
+  // H/L flags and lab-internal IDs are metadata, never part of a result.
+  const flag=(rest.match(/(?:^|\s)(HH|LL|H|L)(?:\s|$)/i)||[])[1]||'';
+  const hasValue=/^(?:<=?|>=?)?\s*-?\d/.test(value);
+  const hasUnit=!!unit && !/^M0?1/i.test(unit);
+  const hasReference=!!refText;
+  const numeric=Number(value.replace(/[<> =]/g,''));
+  const plausible=hasValue && value.length<16 && Number.isFinite(numeric);
+  const confidence=plausible&&hasUnit&&hasReference?'high':plausible&&(hasUnit||hasReference)?'medium':'low';
+  const key=(found.canonical+'|'+value+'|'+unit+'|'+refText).toLowerCase();
   if(seen.has(key))continue;seen.add(key);
-  out.push({name:found.canonical,value,unit,refMin,refMax,selected:true,raw,confidence:'Parameter erkannt'});
+  out.push({name:found.canonical,value,unit,refMin,refMax,refText,selected:confidence==='high',confidence,flag,raw});
  }
- return out.slice(0,150);
+ return out.slice(0,250);
 }
 
 async function readPdfText(file){
@@ -176,9 +179,28 @@ async function readScannedPdfWithOcr(file){
  if(!window.pdfjsLib||!window.Tesseract)throw new Error('PDF- oder OCR-Bibliothek nicht geladen.');
  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
  const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;let all='';
- const maxPages=Math.min(pdf.numPages,20);
+ const maxPages=Math.min(pdf.numPages,40);
  for(let n=1;n<=maxPages;n++){setExtractStatus(`Scan-OCR: Seite ${n} von ${maxPages} …`);const page=await pdf.getPage(n);const viewport=page.getViewport({scale:1.8});const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;const blob=await new Promise(r=>canvas.toBlob(r,'image/png'));const result=await Tesseract.recognize(blob,'deu+eng',{tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});all+=`\n[Seite ${n}]\n${result.data.text||''}`;canvas.width=canvas.height=1;}
  return all.trim();
+}
+function pdfTextQuality(text){
+ const t=String(text||'');
+ const candidates=extractLabCandidates(t);
+ const withRefs=candidates.filter(c=>c.refMin||c.refMax||c.refText).length;
+ const withUnits=candidates.filter(c=>c.unit).length;
+ const analyteHits=LAB_ALIASES.filter(([name,aliases])=>aliases.some(a=>new RegExp('(^|[^a-z0-9])'+a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^a-z0-9])','i').test(t))).length;
+ return {score: candidates.length*2+withRefs*3+withUnits+analyteHits*2, candidates, withRefs, analyteHits};
+}
+async function readPdfSmart(file){
+ setExtractStatus('PDF-Text wird zuerst direkt ausgelesen …');
+ const textLayer=await readPdfText(file);
+ const q=pdfTextQuality(textLayer);
+ // Scanned PDFs and PDFs with broken/fragmented text layers need image OCR as a fallback.
+ if(q.candidates.length>=4 && q.withRefs>=2 && q.analyteHits>=3) return {text:textLayer,method:'PDF-Textebene'};
+ setExtractStatus('Textebene unvollständig – Seiten werden zusätzlich per OCR gelesen …');
+ const scanned=await readScannedPdfWithOcr(file);
+ const sq=pdfTextQuality(scanned);
+ return sq.score>q.score?{text:scanned,method:'PDF-Scan-OCR'}:{text:textLayer,method:'PDF-Textebene (OCR-Fallback geprüft)'};
 }
 function renderExtractionReview(){
  const box=$('#extractionReview'),list=$('#candidateList');if(!pendingExtraction){box.classList.add('hidden');return}
@@ -188,11 +210,11 @@ function renderExtractionReview(){
   <label class="checkline"><input type="checkbox" data-candidate-check="${i}" ${c.selected?'checked':''}> <strong>Übernehmen</strong></label>
   <div class="two"><label>Parameter<input data-candidate="${i}" data-field="name" value="${escapeHTML(c.name)}"></label><label>Messwert<input data-candidate="${i}" data-field="value" value="${escapeHTML(c.value)}"></label></div>
   <div class="three"><label>Einheit<input data-candidate="${i}" data-field="unit" value="${escapeHTML(c.unit)}"></label><label>Referenz von<input data-candidate="${i}" data-field="refMin" value="${escapeHTML(c.refMin)}"></label><label>Referenz bis<input data-candidate="${i}" data-field="refMax" value="${escapeHTML(c.refMax)}"></label></div>
-  <p class="tiny muted">Originalzeile: ${escapeHTML(c.raw)}</p>
+  <p class="tiny muted">${c.confidence==='high'?'Hohe technische Erkennungssicherheit':c.confidence==='medium'?'Unsicher – nicht automatisch als gesichert verwenden':'Niedrige Sicherheit – nicht automatisch übernehmen'}${c.flag?' · Labor-Markierung: '+escapeHTML(c.flag):''} · Originalzeile: ${escapeHTML(c.raw)}</p>
  </article>`).join(''):emptyHTML('Keine plausiblen Laborzeilen erkannt. Das Dokument bleibt gespeichert; Werte können manuell erfasst werden.');
 }
 
-function renderSymptoms(){const arr=[...vault.symptoms].sort((a,b)=>b.date.localeCompare(a.date));$('#symptomCount').textContent=arr.length;$('#symptomList').innerHTML=arr.length?arr.map(x=>`<article class="entry"><div class="entry-top"><div><h4>${escapeHTML(x.name)}</h4><div class="meta">${fmt(x.date)}${x.location?' · '+escapeHTML(x.location):''}</div></div><span class="severity">${x.severity}/10</span></div>${x.notes?`<p>${escapeHTML(x.notes)}</p>`:''}<div class="entry-actions"><button class="small-btn" data-delete="symptoms" data-id="${x.id}">Eintrag löschen</button></div></article>`).join(''):emptyHTML('Noch keine Symptome dokumentiert.')}
+function renderSymptoms(){const arr=[...vault.symptoms].sort((a,b)=>b.date.localeCompare(a.date));$('#symptomCount').textContent=arr.length;$('#symptomList').innerHTML=arr.length?arr.map(x=>`<article class="entry"><div class="entry-top"><div><h4>${escapeHTML(x.name)}</h4><div class="meta">Beginn ${fmt(x.date)}${x.ongoing?' · besteht weiterhin':x.endDate?' · bis '+fmt(x.endDate):''}${x.pattern?' · '+escapeHTML(({continuous:'durchgehend',daily_fluctuating:'täglich schwankend',episodic:'episodisch',single:'einmalig'})[x.pattern]||x.pattern):''}${x.location?' · '+escapeHTML(x.location):''}</div></div><span class="severity">${x.severity==null?'—':x.severity+'/10'}</span></div>${x.notes?`<p>${escapeHTML(x.notes)}</p>`:''}<div class="entry-actions"><button class="small-btn" data-delete="symptoms" data-id="${x.id}">Eintrag löschen</button></div></article>`).join(''):emptyHTML('Noch keine Symptome dokumentiert.')}
 
 function numericValue(v){const n=Number(String(v??'').replace(',','.'));return Number.isFinite(n)?n:null}
 function renderLabs(){
@@ -217,7 +239,8 @@ function renderLabs(){
 
 function renderDocs(){const arr=[...vault.documents].sort((a,b)=>b.date.localeCompare(a.date));$('#docCount').textContent=arr.length;$('#documentList').innerHTML=arr.length?arr.map(x=>`<article class="entry"><div class="entry-top"><div><h4>▤ ${escapeHTML(x.name)}</h4><div class="meta">${fmt(x.date)} · ${escapeHTML(x.type)} · ${formatBytes(x.size)}${x.extractionStatus?' · '+escapeHTML(x.extractionStatus):''}${x.location?' · '+escapeHTML(x.location):''}</div></div></div><div class="entry-actions"><button class="small-btn" data-reprocess="${x.id}">Erneut auslesen</button><button class="small-btn" data-download="${x.id}">Datei öffnen / exportieren</button>${(x.ocrText||x.extractedText)?`<button class="small-btn" data-showtext="${x.id}">Erkannten Text ansehen</button>`:'' }<button class="small-btn danger" data-delete="documents" data-id="${x.id}">Löschen</button></div></article>`).join(''):emptyHTML('Noch keine Dokumente hochgeladen.')}
 function formatBytes(n){if(n<1024)return n+' B';return (n/1024).toFixed(1)+' KB'}
-function renderTimeline(){const items=[...vault.symptoms.map(x=>({...x,kind:'Symptom',title:x.name,detail:`Stärke ${x.severity}/10${x.notes?' · '+x.notes:''}`})),...vault.labs.map(x=>({...x,kind:'Laborwert',title:x.name,detail:`${x.value} ${x.unit}${x.source?' · '+x.source:''}`})),...vault.documents.map(x=>({...x,kind:'Dokument',title:x.name,detail:x.type}))].sort((a,b)=>b.date.localeCompare(a.date));$('#timelineList').innerHTML=items.length?items.map(x=>`<article class="timeline-item"><div class="date">${fmt(x.date)} · ${x.kind}</div><h4>${escapeHTML(x.title)}</h4><p>${escapeHTML(x.detail||'')}</p></article>`).join(''):emptyHTML('Die Zeitachse füllt sich, sobald du Symptome, Laborwerte oder Dokumente ergänzt.')}
+function renderInvestigations(){vault.investigations ||= [];const labels={no_evidence:'Kein Hinweis in dieser Untersuchung',excluded:'Ärztlich hinreichend ausgeschlossen',less_likely:'Eher unwahrscheinlich',partial:'Teilweise geprüft',open:'Weiterhin offen'};const el=$('#investigationList');if(!el)return;el.innerHTML=vault.investigations.length?[...vault.investigations].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<article class="entry"><div class="entry-top"><div><h4>${escapeHTML(x.test)}</h4><div class="meta">${fmt(x.date)} · ${escapeHTML(labels[x.status]||x.status)}</div></div></div>${x.conditions?`<p><strong>Fragestellung:</strong> ${escapeHTML(x.conditions)}</p>`:''}${x.result?`<p>${escapeHTML(x.result)}</p>`:''}<div class="entry-actions"><button class="small-btn" data-delete="investigations" data-id="${x.id}">Eintrag löschen</button></div></article>`).join(''):emptyHTML('Noch keine Untersuchungen dokumentiert.');}
+function renderTimeline(){const items=[...vault.symptoms.map(x=>({...x,kind:'Symptom',title:x.name,detail:`Stärke ${x.severity}/10${x.notes?' · '+x.notes:''}`})),...vault.labs.map(x=>({...x,kind:'Laborwert',title:x.name,detail:`${x.value} ${x.unit}${x.source?' · '+x.source:''}`})),...vault.documents.map(x=>({...x,kind:'Dokument',title:x.name,detail:x.type})),...(vault.investigations||[]).map(x=>({...x,kind:'Untersuchung',title:x.test,detail:x.result||x.conditions||''}))].sort((a,b)=>b.date.localeCompare(a.date));$('#timelineList').innerHTML=items.length?items.map(x=>`<article class="timeline-item"><div class="date">${fmt(x.date)} · ${x.kind}</div><h4>${escapeHTML(x.title)}</h4><p>${escapeHTML(x.detail||'')}</p></article>`).join(''):emptyHTML('Die Zeitachse füllt sich, sobald du Symptome, Laborwerte oder Dokumente ergänzt.')}
 function renderDifferential(){
  const labs=vault.labs||[],symptoms=vault.symptoms||[];
  const find=(names)=>labs.filter(x=>names.includes(String(x.name||'').trim().toLowerCase())).sort((a,b)=>b.date.localeCompare(a.date))[0];
@@ -235,7 +258,7 @@ function renderDifferential(){
  if(glucose&&num(glucose)!==null&&num(glucose)>=126){add('Erhöhte Glukose','Einzelwert auffällig',`Glukose ${glucose.value} ${glucose.unit||''}.`,'Ohne Information, ob nüchtern gemessen wurde, ist der Einzelwert nicht diagnostisch.','Nüchtern-Glukose und HbA1c ärztlich kontrollieren.');}
  const symptomText=symptoms.map(x=>`${x.name} ${x.notes||''}`).join(' ').toLowerCase();
  if(/herzrasen|zittern|wärmeintoleranz|schwitzen|gewichtsverlust/.test(symptomText)&&!results.some(x=>x.title.includes('Schilddrüsen'))){questions.push('Dokumentierte Beschwerden wie Herzrasen, Zittern oder Wärmeintoleranz können viele Ursachen haben. Schilddrüsenwerte ergänzen bzw. Verlauf prüfen.');}
- $('#ddxDataSummary').innerHTML=`<div class="status-row"><span>Dokumentierte Symptome</span><b>${symptoms.length}</b></div><div class="status-row"><span>Gespeicherte Laborwerte</span><b>${labs.length}</b></div><div class="status-row"><span>Dokumente (werden nicht automatisch interpretiert)</span><b>${(vault.documents||[]).length}</b></div>`;
+ $('#ddxDataSummary').innerHTML=`<div class="status-row"><span>Dokumentierte Symptome</span><b>${symptoms.length}</b></div><div class="status-row"><span>Gespeicherte Laborwerte</span><b>${labs.length}</b></div><div class="status-row"><span>Dokumente (Originale nicht an KI übertragen)</span><b>${(vault.documents||[]).length}</b></div><div class="status-row"><span>Durchgeführte Untersuchungen</span><b>${(vault.investigations||[]).length}</b></div>`;
  $('#ddxResults').innerHTML=results.length?results.map(r=>`<article class="entry"><div class="meta">${r.level}</div><h4>${escapeHTML(r.title)}</h4><p><strong>Was dafür spricht:</strong> ${escapeHTML(r.why)}</p><p><strong>Was offen bleibt:</strong> ${escapeHTML(r.limits)}</p><p><strong>Mögliche nächste Abklärung:</strong> ${escapeHTML(r.next)}</p></article>`).join(''):'<div class="empty">Aus den gespeicherten Laborwerten lässt sich derzeit kein unterstütztes Muster ableiten. Das bedeutet nicht, dass keine Erkrankung vorliegt. Bitte Werte mit Namen, Datum, Einheit und Referenzbereich erfassen.</div>';
  if(!questions.length)questions.push('Für eine individuelle Differenzialdiagnose fehlen je nach Fragestellung weitere Angaben: Verlauf und zeitliche Zuordnung der Symptome, vollständige Laborwerte, Untersuchungsbefunde und aktuelle Medikamente.');
  $('#ddxQuestions').innerHTML=questions.map(q=>`<div class="notice">${escapeHTML(q)}</div>`).join('');
@@ -263,13 +286,14 @@ function aiConfigLoad(){
  try{const c=JSON.parse(localStorage.getItem('mn_ai_config')||'{}');$('#aiEndpoint').value=c.endpoint||'';$('#aiToken').value=c.token||'';}catch{}
 }
 function aiPayload(){
- const labs=(vault.labs||[]).map(x=>({parameter:x.name,value:x.value,unit:x.unit||'',date:x.date||'',reference_min:x.refMin||'',reference_max:x.refMax||'',source:x.source||''}));
- const symptoms=(vault.symptoms||[]).map(x=>({symptom:x.name||'',date:x.date||'',notes:x.notes||''}));
- return {language:'de',labs,symptoms,clinician_notes:vault.ddxClinicianNotes||''};
+ const labs=(vault.labs||[]).map(x=>({parameter:x.name,value:x.value,unit:x.unit||'',date:x.date||'',reference_min:x.refMin||'',reference_max:x.refMax||'',reference_text:x.refText||'',source:x.source||'',ocr_confidence:x.ocrConfidence||'',notes:x.notes||''}));
+ const symptoms=(vault.symptoms||[]).map(x=>({symptom:x.name||'',start_date:x.date||'',end_date:x.endDate||'',ongoing:!!x.ongoing,pattern:x.pattern||'single',severity:x.severity,location:x.location||'',notes:x.notes||''}));
+ const investigations=(vault.investigations||[]).map(x=>({test:x.test,date:x.date,result:x.result||'',conditions:x.conditions||'',status:x.status||'open'}));
+ return {language:'de',labs,symptoms,investigations,clinician_notes:vault.ddxClinicianNotes||''};
 }
 function aiPreview(){
  const d=aiPayload();
- $('#aiPayloadPreview').textContent=`Übertragen werden: ${d.labs.length} Laborwerte, ${d.symptoms.length} Symptome und ${d.clinician_notes?'ärztliche Notizen':''}. Keine Originalbilder, PDFs, Namen oder Dokumentdateien.`;
+ $('#aiPayloadPreview').textContent=`Übertragen werden: ${d.labs.length} Laborwerte, ${d.symptoms.length} Symptome, ${(d.investigations||[]).length} Untersuchungen und ${d.clinician_notes?'ärztliche Notizen':''}. Keine Originalbilder, PDFs, Namen oder Dokumentdateien.`;
 }
 aiConfigLoad();
 $('#aiEndpoint').addEventListener('change',()=>{localStorage.setItem('mn_ai_config',JSON.stringify({endpoint:$('#aiEndpoint').value.trim(),token:$('#aiToken').value}));});
@@ -297,16 +321,23 @@ $('#runAiAnalysis').addEventListener('click',async()=>{
 });
 $('#refreshDdx').addEventListener('click',()=>{renderDifferential();aiPreview();toast('Auswertung aktualisiert.');});
 
-function renderAll(){$('#statSymptoms').textContent=vault.symptoms.length;$('#statLabs').textContent=vault.labs.length;$('#statDocs').textContent=vault.documents.length;renderSymptoms();renderLabs();renderDocs();renderTimeline();renderDifferential();if($('#aiPayloadPreview'))aiPreview();const recent=[...vault.symptoms.map(x=>({...x,kind:'Symptom',title:x.name})),...vault.labs.map(x=>({...x,kind:'Laborwert',title:x.name})),...vault.documents.map(x=>({...x,kind:'Dokument',title:x.name}))].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);$('#recentList').className=recent.length?'stack':'stack empty';$('#recentList').innerHTML=recent.length?recent.map(x=>`<article class="entry"><div class="meta">${fmt(x.date)} · ${x.kind}</div><h4>${escapeHTML(x.title)}</h4></article>`).join(''):'Noch keine Einträge. Beginne mit einem Symptom oder Befund.'}
+function renderAll(){renderChat();$('#statSymptoms').textContent=vault.symptoms.length;$('#statLabs').textContent=vault.labs.length;$('#statDocs').textContent=vault.documents.length;renderSymptoms();renderLabs();renderDocs();renderInvestigations();renderTimeline();renderDifferential();if($('#aiPayloadPreview'))aiPreview();const recent=[...vault.symptoms.map(x=>({...x,kind:'Symptom',title:x.name})),...vault.labs.map(x=>({...x,kind:'Laborwert',title:x.name})),...vault.documents.map(x=>({...x,kind:'Dokument',title:x.name}))].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);$('#recentList').className=recent.length?'stack':'stack empty';$('#recentList').innerHTML=recent.length?recent.map(x=>`<article class="entry"><div class="meta">${fmt(x.date)} · ${x.kind}</div><h4>${escapeHTML(x.title)}</h4></article>`).join(''):'Noch keine Einträge. Beginne mit einem Symptom oder Befund.'}
 function showView(name){$$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+name));$$('.tab').forEach(t=>t.classList.toggle('active',t.dataset.view===name));window.scrollTo(0,0)}
+function renderChat(){const box=$('#chatMessages');if(!box)return;const items=vault.chat||[];if(!items.length){box.innerHTML=`<div class="chat-bubble assistant"><span class="chat-avatar">✚</span><div><strong>Medical Navigator</strong><p>Hallo! Was ist seit deinem letzten Eintrag neu? Du kannst Symptome, Veränderungen, neue Laborbefunde oder Untersuchungen beschreiben.</p><small>Deine Eingaben bleiben zunächst lokal in deinem verschlüsselten Datentresor.</small></div></div>`;return}box.innerHTML=items.map(m=>`<div class="chat-bubble ${m.role==='user'?'user':'assistant'}">${m.role==='assistant'?'<span class="chat-avatar">✚</span>':''}<div>${m.role==='assistant'?'<strong>Medical Navigator</strong>':''}<p>${escapeHTML(m.text)}</p>${m.note?`<small>${escapeHTML(m.note)}</small>`:''}</div></div>`).join('');box.scrollTop=box.scrollHeight}
+function parseDurationDate(text){const t=text.toLowerCase();let d=new Date();let m=t.match(/seit\s+(\d+)\s+(tag(?:en)?|woche(?:n)?|monat(?:en)?|jahr(?:en)?)/);if(m){const n=Number(m[1]),unit=m[2];if(unit.startsWith('tag'))d.setDate(d.getDate()-n);else if(unit.startsWith('woch'))d.setDate(d.getDate()-7*n);else if(unit.startsWith('monat'))d.setMonth(d.getMonth()-n);else d.setFullYear(d.getFullYear()-n);return d.toISOString().slice(0,10)}if(/seit gestern/.test(t)){d.setDate(d.getDate()-1);return d.toISOString().slice(0,10)}if(/seit heute/.test(t))return today();return today()}
+function parseSymptomFromChat(text){const t=text.trim();const match=t.match(/(?:seit\s+(?:\d+\s+(?:tag(?:en)?|woche(?:n)?|monat(?:en)?|jahr(?:en)?)|gestern|heute)\s+)?(?:habe ich\s+|ich habe\s+|leide unter\s+|symptom:\s*)?(.+?)(?:[,.;]|\s+(?:mit\s+|stärke\s+|intensität\s+))?$/i);if(!match)return null;let name=match[1].trim().replace(/^(?:seit\s+\d+\s+\w+\s+)?/i,'').replace(/^(?:habe ich|ich habe|leide unter)\s+/i,'').trim();if(name.length<4||name.length>90)return null;const known=/kopfschmerz|schwindel|übelkeit|uebelkeit|herzrasen|atemnot|husten|bauchschmerz|rückenschmerz|rueckenschmerz|müdigkeit|muedigkeit|taubheit|kribbeln|sehstörung|sehstoerung|druckgefühl|druckgefuehl|nackenschmerz|durchfall|verstopfung|juckreiz|brennen/i;if(!known.test(name)&&!/^neues symptom:/i.test(t)&&!/^symptom:/i.test(t))return null;name=name.replace(/^neues symptom:\s*/i,'').replace(/^symptom:\s*/i,'').replace(/^habe ich\s+/i,'').replace(/^ich habe\s+/i,'').replace(/^leide unter\s+/i,'').trim();const severityMatch=t.match(/(?:stärke|intensität)\s*(\d{1,2})\s*(?:\/\s*10)?/i)||t.match(/(\d{1,2})\s*\/\s*10/);const severity=severityMatch?Math.min(10,Number(severityMatch[1])):null;const date=parseDurationDate(t);return {name,date,ongoing:!/(einmalig|nur kurz|ist vorbei|abgeklungen)/i.test(t),pattern:/schubweise|episodisch/.test(t)?'episodic':/täglich|jeden tag|schwankend/.test(t)?'daily_fluctuating':'continuous',severity,notes:t,location:''}}
+async function submitChat(text){const raw=text.trim();if(!raw)return;vault.chat ||= [];vault.chat.push({id:crypto.randomUUID(),role:'user',text:raw,date:today()});const symptom=parseSymptomFromChat(raw);let reply='Danke, ich habe deine Nachricht im medizinischen Chatverlauf gespeichert. Ich habe daraus noch keinen strukturierten Datensatz erstellt. Du kannst Laborbefunde über „Dokumente“ hochladen und Untersuchungen im entsprechenden Bereich erfassen.';if(symptom){const duplicate=(vault.symptoms||[]).find(x=>x.name.toLowerCase()===symptom.name.toLowerCase()&&x.ongoing);if(duplicate){reply=`Ich vermute, dass „${symptom.name}“ bereits als Dauersymptom gespeichert ist. Ich habe keinen zweiten Eintrag angelegt. Deine neue Nachricht bleibt im Chatverlauf.`}else{vault.symptoms.push({id:crypto.randomUUID(),...symptom});reply=`Ich habe „${symptom.name}“ als ${symptom.ongoing?'aktuell bestehendes Symptom':'Symptom'} in deinen Verlauf übernommen. Beginn: ${fmt(symptom.date)}${symptom.severity===null?' · Stärke noch nicht angegeben':` · Stärke ${symptom.severity}/10`}. Bitte prüfe den erkannten Namen und Beginn im Bereich „Symptome“; bei relativen Angaben wie „vor zwei Wochen“ wird das Datum aus dem heutigen Datum berechnet.`}}vault.chat.push({id:crypto.randomUUID(),role:'assistant',text:reply,date:today()});await save();renderChat();}
+$('#chatForm')?.addEventListener('submit',async e=>{e.preventDefault();const input=$('#chatInput');const text=input.value;input.value='';await submitChat(text)});
+$$('[data-chat-fill]').forEach(b=>b.addEventListener('click',()=>{$('#chatInput').value=b.dataset.chatFill;$('#chatInput').focus()}));
 function setupDefaults(){$('#symptomForm [name=date]').value=today();$('#labForm [name=date]').value=today()}
-async function setupOrUnlock(){await openDB();const existing=await getVault();const lock=$('#lockScreen'),app=$('#app');if(existing){$('#lockIntro').textContent='Gib dein Passwort ein, um deinen lokalen Datentresor zu öffnen.';$('#passwordLabel').textContent='Passwort';$('#passwordInput').autocomplete='current-password';$('#unlockBtn').textContent='Datentresor öffnen';}$('#unlockBtn').onclick=async()=>{const p=$('#passwordInput').value;if(p.length<10){$('#lockError').textContent='Bitte mindestens 10 Zeichen verwenden.';return}try{if(existing){const meta=await getMeta();cryptoKey=await derive(p,un64(meta.salt));vault=await openSealed(existing); }else{const salt=crypto.getRandomValues(new Uint8Array(16));cryptoKey=await derive(p,salt);await putMeta({salt:b64(salt)});vault={symptoms:[],labs:[],documents:[]};await save()}lock.classList.add('hidden');app.classList.remove('hidden');$('#passwordInput').value='';setupDefaults();renderAll()}catch(e){$('#lockError').textContent='Passwort falsch oder Datensatz beschädigt. Bitte erneut versuchen.'}}}
+async function setupOrUnlock(){await openDB();const existing=await getVault();const lock=$('#lockScreen'),app=$('#app');if(existing){$('#lockIntro').textContent='Gib dein Passwort ein, um deinen lokalen Datentresor zu öffnen.';$('#passwordLabel').textContent='Passwort';$('#passwordInput').autocomplete='current-password';$('#unlockBtn').textContent='Datentresor öffnen';}$('#unlockBtn').onclick=async()=>{const p=$('#passwordInput').value;if(p.length<10){$('#lockError').textContent='Bitte mindestens 10 Zeichen verwenden.';return}try{if(existing){const meta=await getMeta();cryptoKey=await derive(p,un64(meta.salt));vault=await openSealed(existing); vault.investigations ||= []; vault.chat ||= []; }else{const salt=crypto.getRandomValues(new Uint8Array(16));cryptoKey=await derive(p,salt);await putMeta({salt:b64(salt)});vault={symptoms:[],labs:[],documents:[],investigations:[],chat:[]};await save()}lock.classList.add('hidden');app.classList.remove('hidden');$('#passwordInput').value='';setupDefaults();renderAll();showView('chat')}catch(e){$('#lockError').textContent='Passwort falsch oder Datensatz beschädigt. Bitte erneut versuchen.'}}}
 function putMeta(meta){return new Promise((res,rej)=>{const r=tx('readwrite').put(meta,'meta');r.onsuccess=()=>res();r.onerror=()=>rej(r.error)})}
 function getMeta(){return new Promise((res,rej)=>{const r=tx().get('meta');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 $('#refreshDdx').addEventListener('click',()=>{renderDifferential();toast('Auswertung aktualisiert.');});
 $('#saveDdxNotes').addEventListener('click',async()=>{vault.ddxClinicianNotes=$('#ddxClinicianNotes').value.trim();await save();toast('Notiz verschlüsselt gespeichert.');});
 
-$('#symptomForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);vault.symptoms.push({id:crypto.randomUUID(),name:f.get('name').trim(),date:f.get('date'),severity:Number(f.get('severity')),location:f.get('location').trim(),notes:f.get('notes').trim()});await save();e.target.reset();setupDefaults();$('#severityOutput').textContent='5/10';toast('Symptom verschlüsselt gespeichert.')});
+$('#symptomForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);vault.symptoms.push({id:crypto.randomUUID(),name:f.get('name').trim(),date:f.get('date'),endDate:f.get('endDate')||'',ongoing:f.get('ongoing')==='on',pattern:f.get('pattern')||'single',severity:Number(f.get('severity')),location:f.get('location').trim(),notes:f.get('notes').trim()});await save();e.target.reset();setupDefaults();$('#severityOutput').textContent='5/10';toast('Symptom verschlüsselt gespeichert.')});
+$('#investigationForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);vault.investigations ||= [];vault.investigations.push({id:crypto.randomUUID(),test:String(f.get('test')).trim(),date:f.get('date'),result:String(f.get('result')||'').trim(),conditions:String(f.get('conditions')||'').trim(),status:f.get('status')});await save();e.target.reset();$('#investigationForm [name=date]').value=today();toast('Untersuchung verschlüsselt gespeichert.');});
 $('#symptomForm [name=severity]').addEventListener('input',e=>$('#severityOutput').textContent=e.target.value+'/10');
 $('#labForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);vault.labs.push({id:crypto.randomUUID(),name:f.get('name').trim(),value:f.get('value').trim().replace(',','.'),unit:f.get('unit').trim(),date:f.get('date'),refMin:f.get('refMin').trim(),refMax:f.get('refMax').trim(),source:f.get('source').trim(),notes:f.get('notes').trim()});await save();e.target.reset();setupDefaults();toast('Laborwert verschlüsselt gespeichert.')});
 $('#fileInput').addEventListener('change',async e=>{
@@ -330,10 +361,11 @@ $('#fileInput').addEventListener('change',async e=>{
    const data=await file.arrayBuffer(),doc={id:crypto.randomUUID(),name:file.name,size:file.size,type:$('#docType').value==='Automatisch erkennen'?'PDF-Dokument':$('#docType').value,date:today(),mime:file.type||'application/pdf',data:b64(data),extractionStatus:'nicht ausgewertet'};
    setExtractStatus('PDF wird lokal im Browser gelesen: '+file.name);
    try{
-    const text=await readPdfText(file),candidates=extractLabCandidates(text);doc.extractedText=text.slice(0,200000);doc.extractionStatus=text?'Text aus PDF gelesen':'Kein auslesbarer Text gefunden (möglicherweise Scan)';
-    pendingExtraction={documentId:doc.id,documentName:file.name,date:parseGermanDate(text),candidates,source:file.name};
-    vault.documents.push(doc);await save();
-    setExtractStatus(candidates.length?`PDF-Text gelesen. ${candidates.length} mögliche Laborzeilen gefunden. Bitte jede Zeile am Original prüfen.`:'PDF gespeichert, aber keine sicheren Laborzeilen erkannt.',!candidates.length);renderExtractionReview();
+    const pdfRead=await readPdfSmart(file),text=pdfRead.text,candidates=extractLabCandidates(text);doc.extractedText=text.slice(0,200000);doc.extractionMethod=pdfRead.method;
+    const high=candidates.filter(c=>c.confidence==='high'),uncertain=candidates.filter(c=>c.confidence!=='high');const docDate=parseGermanDate(text)||doc.date;
+    doc.ocrCandidateCount=candidates.length;doc.ocrUncertainCount=uncertain.length;doc.extractionStatus=`${pdfRead.method}: ${high.length} Werte mit hoher technischer Sicherheit übernommen; ${uncertain.length} unsichere Vorschläge zurückgehalten`;
+    vault.documents.push(doc);for(const c of high){vault.labs.push({id:crypto.randomUUID(),name:c.name,value:normalizeNumber(c.value),unit:c.unit||'',date:docDate,refMin:c.refMin||'',refMax:c.refMax||'',refText:c.refText||'',source:file.name,sourceDocumentId:doc.id,ocrConfidence:'high',ocrFlag:c.flag||'',notes:'Automatisch aus PDF-OCR übernommen; nicht unabhängig medizinisch validiert.'});}await save();
+    setExtractStatus(candidates.length?`${pdfRead.method}: ${high.length} Werte mit hoher technischer Sicherheit übernommen; ${uncertain.length} unsichere Vorschläge zurückgehalten.`:'PDF gespeichert, aber keine ausreichend sicheren Laborzeilen erkannt.',!candidates.length||uncertain.length>0);
    }catch(err){vault.documents.push(doc);await save();setExtractStatus('PDF gespeichert, aber nicht ausgelesen: '+err.message,true)}
   }else{
    const data=await file.arrayBuffer();vault.documents.push({id:crypto.randomUUID(),name:file.name,size:file.size,type:$('#docType').value==='Automatisch erkennen'?'Sonstiges':$('#docType').value,date:today(),mime:file.type||'application/octet-stream',data:b64(data),extractionStatus:'Datei archiviert'});await save();toast(file.name+' archiviert.');
@@ -353,8 +385,13 @@ $('#saveImageReview').addEventListener('click',async()=>{
  const candidates=pendingImage.labCandidates||[];
  const reviewName=d.name;
  const reviewDate=d.date;
+ const high=candidates.filter(c=>c.confidence==='high');
+ const uncertain=candidates.filter(c=>c.confidence!=='high');
+ d.ocrCandidateCount=candidates.length; d.ocrUncertainCount=uncertain.length;
+ for(const c of high){vault.labs.push({id:crypto.randomUUID(),name:c.name,value:normalizeNumber(c.value),unit:c.unit||'',date:reviewDate,refMin:c.refMin||'',refMax:c.refMax||'',refText:c.refText||'',source:reviewName,sourceDocumentId:d.id,ocrConfidence:'high',ocrFlag:c.flag||'',notes:'Automatisch aus OCR übernommen; nicht unabhängig medizinisch validiert.'});}
+ d.extractionStatus=`OCR: ${high.length} Werte mit hoher technischer Sicherheit übernommen; ${uncertain.length} unsichere Vorschläge nicht als Laborwerte übernommen`; 
  URL.revokeObjectURL(pendingImage.objectUrl);pendingImage=null;$('#imageReview').classList.add('hidden');await save();
- if(candidates.length){pendingExtraction={documentId:d.id,documentName:reviewName,date:reviewDate,candidates,source:reviewName};renderExtractionReview();setExtractStatus(`${candidates.length} mögliche Laborwerte aus dem Bild erkannt. Bitte kontrollieren und einzeln bestätigen.`);}
+ if(candidates.length){setExtractStatus(`${high.length} Werte mit hoher technischer OCR-Sicherheit strukturiert übernommen; ${uncertain.length} unsichere Vorschläge bleiben beim Dokument und werden nicht medizinisch interpretiert.`,uncertain.length>0);}
  toast('Bild und Angaben verschlüsselt gespeichert.');
 });
 $('#cancelImageReview').addEventListener('click',()=>{if(pendingImage?.objectUrl)URL.revokeObjectURL(pendingImage.objectUrl);pendingImage=null;$('#imageReview').classList.add('hidden');toast('Bildprüfung verworfen; nichts gespeichert.')});
@@ -364,12 +401,12 @@ $('#candidateList').addEventListener('change',e=>{if(e.target.matches('[data-can
 $('#confirmExtract').addEventListener('click',async()=>{
  if(!pendingExtraction)return;const date=$('#reviewDate').value;if(!date){toast('Bitte Befunddatum prüfen und eintragen.');return}
  const chosen=pendingExtraction.candidates.filter(c=>c.selected&&c.name.trim()&&c.value.trim());if(!chosen.length){toast('Bitte mindestens einen Wert markieren.');return}
- for(const c of chosen)vault.labs.push({id:crypto.randomUUID(),name:c.name.trim(),value:normalizeNumber(c.value),unit:c.unit.trim(),date,refMin:c.refMin.trim(),refMax:c.refMax.trim(),source:pendingExtraction.documentName,sourceDocumentId:pendingExtraction.documentId||null,notes:'Aus Texterkennung übernommen; bitte mit Originalbefund abgleichen.'});
+ for(const c of chosen)vault.labs.push({id:crypto.randomUUID(),name:c.name.trim(),value:normalizeNumber(c.value),unit:c.unit.trim(),date,refMin:c.refMin.trim(),refMax:c.refMax.trim(),source:pendingExtraction.documentName,sourceDocumentId:pendingExtraction.documentId||null,notes:`OCR-Vorschlag (${c.confidence||'unbekannt'} Sicherheit). Automatisch übernommen; bei Unsicherheit nicht als gesicherter Befund interpretieren.`,ocrConfidence:c.confidence||'unknown',ocrFlag:c.flag||''});
  pendingExtraction=null;await save();renderExtractionReview();toast(chosen.length+' geprüfte Werte übernommen.');
 });
 $('#discardExtract').addEventListener('click',()=>{pendingExtraction=null;renderExtractionReview();toast('Vorschläge verworfen. Das Originaldokument bleibt gespeichert.')});
 
-document.addEventListener('click',async e=>{const rp=e.target.closest('[data-reprocess]');if(rp){const d=vault.documents.find(x=>x.id===rp.dataset.reprocess);if(!d||!d.data){toast('Dateiinhalt fehlt im Archiv.');return}try{rp.disabled=true;rp.textContent='Lese aus …';const blob=new Blob([un64(d.data)],{type:d.mime||'application/octet-stream'});let text='';if((d.mime||'').startsWith('image/')||d.kind==='image'){text=await ocrImage(blob);d.ocrText=text;}else if((d.mime||'').includes('pdf')||d.name.toLowerCase().endsWith('.pdf')){text=await readPdfText(blob);if(!text.trim())text=await readScannedPdfWithOcr(blob);d.extractedText=text.slice(0,200000);}else{toast('Erneutes Auslesen ist derzeit für Bilder und PDFs verfügbar.');return}const candidates=extractLabCandidates(text);d.extractionStatus=text.trim()?`Erneut ausgelesen · ${candidates.length} mögliche Laborwerte (ungeprüft)`:'Kein lesbarer Text erkannt';await save();renderDocs();if(candidates.length){pendingExtraction={documentId:d.id,documentName:d.name,date:parseGermanDate(text)||d.date,candidates,source:d.name};renderExtractionReview();setExtractStatus(`${candidates.length} Vorschläge aus ${d.name}. Bitte jede Zeile mit dem Original vergleichen.`)}else setExtractStatus('Auslesen abgeschlossen, aber keine sicheren Laborwerte erkannt. Der erkannte Text bleibt beim Dokument gespeichert.',true);toast('Befund erneut ausgelesen – Werte noch nicht übernommen.')}catch(err){toast('Auslesen fehlgeschlagen: '+err.message)}finally{if(rp.isConnected){rp.disabled=false;rp.textContent='Erneut auslesen'}}return}const del=e.target.closest('[data-delete]');if(del){if(!confirm('Diesen Eintrag wirklich löschen?'))return;vault[del.dataset.delete]=vault[del.dataset.delete].filter(x=>x.id!==del.dataset.id);await save();toast('Eintrag gelöscht.')}const st=e.target.closest('[data-showtext]');if(st){const d=vault.documents.find(x=>x.id===st.dataset.showtext);if(d)alert(d.ocrText||d.extractedText||'Kein Text vorhanden.')}const dl=e.target.closest('[data-download]');if(dl){const d=vault.documents.find(x=>x.id===dl.dataset.download);if(!d)return;const bytes=un64(d.data);const url=URL.createObjectURL(new Blob([bytes],{type:d.mime}));const a=document.createElement('a');a.href=url;a.download=d.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}});
+document.addEventListener('click',async e=>{const rp=e.target.closest('[data-reprocess]');if(rp){const d=vault.documents.find(x=>x.id===rp.dataset.reprocess);if(!d||!d.data){toast('Dateiinhalt fehlt im Archiv.');return}try{rp.disabled=true;rp.textContent='Lese aus …';const blob=new Blob([un64(d.data)],{type:d.mime||'application/octet-stream'});let text='';if((d.mime||'').startsWith('image/')||d.kind==='image'){text=await ocrImage(blob);d.ocrText=text;}else if((d.mime||'').includes('pdf')||d.name.toLowerCase().endsWith('.pdf')){const pdfRead=await readPdfSmart(blob);text=pdfRead.text;d.extractionMethod=pdfRead.method;d.extractedText=text.slice(0,200000);}else{toast('Erneutes Auslesen ist derzeit für Bilder und PDFs verfügbar.');return}const candidates=extractLabCandidates(text);d.extractionStatus=text.trim()?`Erneut ausgelesen (${d.extractionMethod||'PDF'}) · ${candidates.length} mögliche Laborwerte (ungeprüft)`:'Kein lesbarer Text erkannt';await save();renderDocs();if(candidates.length){const date=parseGermanDate(text)||d.date;const high=candidates.filter(c=>c.confidence==='high');const uncertain=candidates.filter(c=>c.confidence!=='high');d.ocrCandidateCount=candidates.length;d.ocrUncertainCount=uncertain.length;for(const c of high){vault.labs.push({id:crypto.randomUUID(),name:c.name,value:normalizeNumber(c.value),unit:c.unit||'',date,refMin:c.refMin||'',refMax:c.refMax||'',refText:c.refText||'',source:d.name,sourceDocumentId:d.id,ocrConfidence:'high',ocrFlag:c.flag||'',notes:'Automatisch aus OCR übernommen; nicht unabhängig medizinisch validiert.'});}d.extractionStatus=`Erneut ausgelesen: ${high.length} technisch sichere Werte übernommen; ${uncertain.length} unsichere Vorschläge zurückgehalten`;await save();setExtractStatus(`${high.length} Werte mit hoher technischer OCR-Sicherheit übernommen; ${uncertain.length} unsichere Vorschläge nicht als Laborwerte übernommen.`,uncertain.length>0);}else setExtractStatus('Auslesen abgeschlossen, aber keine sicheren Laborwerte erkannt. Der erkannte Text bleibt beim Dokument gespeichert.',true);toast('Befund erneut ausgelesen.');}catch(err){toast('Auslesen fehlgeschlagen: '+err.message)}finally{if(rp.isConnected){rp.disabled=false;rp.textContent='Erneut auslesen'}}return}const del=e.target.closest('[data-delete]');if(del){if(!confirm('Diesen Eintrag wirklich löschen?'))return;vault[del.dataset.delete]=vault[del.dataset.delete].filter(x=>x.id!==del.dataset.id);await save();toast('Eintrag gelöscht.')}const st=e.target.closest('[data-showtext]');if(st){const d=vault.documents.find(x=>x.id===st.dataset.showtext);if(d)alert(d.ocrText||d.extractedText||'Kein Text vorhanden.')}const dl=e.target.closest('[data-download]');if(dl){const d=vault.documents.find(x=>x.id===dl.dataset.download);if(!d)return;const bytes=un64(d.data);const url=URL.createObjectURL(new Blob([bytes],{type:d.mime}));const a=document.createElement('a');a.href=url;a.download=d.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}});
 $$('.tab').forEach(t=>t.addEventListener('click',()=>showView(t.dataset.view)));
 $('#lockBtn').addEventListener('click',()=>{cryptoKey=null;vault={symptoms:[],labs:[],documents:[]};$('#app').classList.add('hidden');$('#lockScreen').classList.remove('hidden');$('#lockIntro').textContent='Gib dein Passwort ein, um deinen lokalen Datentresor zu öffnen.';$('#passwordLabel').textContent='Passwort';$('#unlockBtn').textContent='Datentresor öffnen';$('#passwordInput').autocomplete='current-password'});
 $('#exportBtn').addEventListener('click',async()=>{const blob=await seal(vault);const meta=await getMeta();const backup={format:'medical-navigator-encrypted-backup',version:1,salt:meta.salt,iv:blob.iv,data:blob.data,createdAt:new Date().toISOString()};const url=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='medical-navigator-backup.mnbackup';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);toast('Verschlüsseltes Backup erstellt.')});

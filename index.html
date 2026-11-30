@@ -27,7 +27,18 @@
   <button id="lockBtn" class="icon-btn" aria-label="App sperren" title="App sperren">⌑</button>
 </header>
 <main>
-<section id="view-home" class="view active">
+
+<section id="view-chat" class="view active">
+  <div class="chat-shell">
+    <div class="chat-heading"><div class="brand-mark small-mark">✚</div><div><p class="eyebrow">DEIN MEDIZINISCHES TAGEBUCH</p><h2>Was gibt es Neues?</h2><p class="muted">Erzähl mir, was sich verändert hat. Ich ordne es deiner Krankengeschichte zu.</p></div></div>
+    <div class="chat-hint"><strong>Du kannst ganz normal schreiben.</strong><br>Zum Beispiel: „Seit zwei Wochen habe ich Kopfschmerzen, täglich, etwa 5 von 10.“ Erkannte Symptome werden in deinen Verlauf übernommen. Du kannst sie anschließend bearbeiten oder löschen.</div>
+    <div id="chatMessages" class="chat-messages" aria-live="polite"><div class="chat-bubble assistant"><span class="chat-avatar">✚</span><div><strong>Medical Navigator</strong><p>Hallo! Was ist seit deinem letzten Eintrag neu? Du kannst Symptome, Veränderungen, neue Laborbefunde oder Untersuchungen beschreiben.</p><small>Deine Eingaben werden zunächst lokal in deinem verschlüsselten Datentresor gespeichert.</small></div></div></div>
+    <form id="chatForm" class="chat-composer"><textarea id="chatInput" rows="2" placeholder="z. B. Seit 2 Wochen Kopfschmerzen …" aria-label="Neue medizinische Information"></textarea><div class="composer-bottom"><span class="tiny muted">Keine Diagnose · Einträge vor dem Speichern kurz prüfen</span><button class="primary" type="submit">Senden ↑</button></div></form>
+    <div class="chat-shortcuts"><button type="button" class="secondary" data-chat-fill="Neuer Laborbefund: ">＋ Laborbefund</button><button type="button" class="secondary" data-chat-fill="Neue Untersuchung: ">＋ Untersuchung</button><button type="button" class="secondary" data-chat-fill="Neues Symptom: ">＋ Symptom</button></div>
+  </div>
+</section>
+
+<section id="view-home" class="view">
   <div class="welcome"><div><p class="eyebrow">PERSÖNLICHE ÜBERSICHT</p><h2>Deine Krankengeschichte</h2><p class="muted">Ein strukturierter Ort für Symptome, Befunde und Verlauf.</p></div><div class="pulse">✚</div></div>
   <div class="stats">
     <div class="stat"><strong id="statSymptoms">0</strong><span>Symptome</span></div>
@@ -45,9 +56,11 @@
     <h3>Symptom hinzufügen</h3>
     <label>Symptom<input name="name" required placeholder="z. B. Schwindel"></label>
     <div class="two">
-      <label>Datum<input name="date" type="date" required></label>
+      <label>Beginn<input name="date" type="date" required></label>
       <label>Stärke <output id="severityOutput">5/10</output><input name="severity" type="range" min="0" max="10" value="5"></label>
     </div>
+    <label class="checkline"><input name="ongoing" type="checkbox"> Dauersymptom – besteht weiterhin</label>
+    <div class="two"><label>Enddatum (optional)<input name="endDate" type="date"></label><label>Verlauf<select name="pattern"><option value="continuous">Durchgehend</option><option value="daily_fluctuating">Täglich, schwankend</option><option value="episodic">Schubweise / episodisch</option><option value="single">Einmalig</option></select></label></div>
     <label>Ort / Körperbereich<input name="location" placeholder="z. B. Kopf, Hände, gesamter Körper"></label>
     <label>Beobachtungen<textarea name="notes" rows="3" placeholder="Beginn, Dauer, Begleitsymptome, mögliche Auslöser …"></textarea></label>
     <button class="primary">Symptom speichern</button>
@@ -83,11 +96,11 @@
   <div class="section-head"><div><p class="eyebrow">BEFUNDE & DATEIEN</p><h2>Dokumente</h2></div><span class="count" id="docCount">0</span></div>
   <div class="panel">
     <h3>Dokument oder medizinisches Bild hinzufügen</h3>
-    <p class="muted small">Originale bleiben erhalten und werden verschlüsselt im lokalen Datentresor gespeichert. Neue Fotos werden lokal per OCR geprüft. Bereits gespeicherte Bilder und PDFs kannst du über „Erneut auslesen“ nachträglich verarbeiten. Bei gescannten PDFs versucht die App zusätzlich eine OCR der ersten 20 Seiten.</p>
-    <label class="upload-zone"><span class="upload-icon">＋</span><strong>Dateien auswählen</strong><span class="muted tiny">PDF, JPG, PNG, WEBP und weitere Formate · max. 15 MB</span><input id="fileInput" type="file" accept="image/*,.pdf,.doc,.docx,.txt,.dcm" multiple></label>
+    <p class="muted small">Empfehlung: Laborbefunde möglichst mit der iPhone-Notizen-App als PDF scannen (Dokumente scannen), nicht als schräges Foto. Gerade ausrichten, vollständig erfassen, gute Beleuchtung und lesbare Auflösung wählen. Die App versucht zuerst, echten PDF-Text auszulesen; wenn die Textebene fehlt oder unvollständig ist, folgt lokale OCR der ersten bis zu 40 Seiten. Originale bleiben verschlüsselt im lokalen Datentresor. Bereits gespeicherte Bilder und PDFs kannst du über „Erneut auslesen“ nachträglich verarbeiten.</p>
+    <label class="upload-zone"><span class="upload-icon">＋</span><strong>Dateien auswählen</strong><span class="muted tiny">Bevorzugt PDF (digital oder mit iPhone-Notizen gescannt), außerdem JPG, PNG und WEBP · max. 15 MB</span><input id="fileInput" type="file" accept="image/*,.pdf,.doc,.docx,.txt,.dcm" multiple></label>
     <label>Art des Inhalts<select id="docType"><option>Automatisch erkennen</option><option>Laborbefund</option><option>Arztbrief</option><option>Genetik</option><option>MRT / CT / Bildgebung</option><option>Ultraschall</option><option>Hautbild / Wunde</option><option>Medikament / Verpackung</option><option>Sonstiges</option></select></label>
     <div id="extractStatus" class="notice hidden" aria-live="polite"></div>
-    <p class="tiny muted">Die Erkennung ist eine technische Voranalyse, keine medizinische Befundung. Jeder vorgeschlagene Wert muss mit dem Original verglichen und einzeln bestätigt werden. Bei MRT-/CT-/Ultraschallbildern werden Datei und Metadaten archiviert; eine radiologische Interpretation erfolgt nicht.</p>
+    <p class="tiny muted">Die lokale Texterkennung ist eine technische Voranalyse, keine medizinische Befundung. Werte mit hoher Erkennungssicherheit können automatisch übernommen werden; unsichere oder unvollständige Angaben bleiben als ungeprüfte Vorschläge markiert und werden nicht als gesicherte Laborwerte interpretiert. Radiologische Bilder werden nicht medizinisch interpretiert.</p>
   </div>
   <section id="extractionReview" class="panel hidden">
     <div class="section-head"><div><p class="eyebrow">BITTE PRÜFEN</p><h3>Erkannte Laborwerte</h3></div><span class="count" id="candidateCount">0</span></div>
@@ -140,6 +153,19 @@
     <p class="tiny muted">Die KI kann Fehler machen, wichtige Ursachen übersehen oder falsche Vorschläge machen. Sie stellt keine Diagnose und ersetzt keine ärztliche Beurteilung. Bei akuten oder schweren Beschwerden medizinische Hilfe holen.</p>
   </div>
   <div class="panel">
+    <h3>Durchgeführte Untersuchungen & Ausschlussdiagnostik</h3>
+    <p class="muted small">Dokumentiere Untersuchungen, Ergebnisse und den Status möglicher Diagnosen. „Kein Hinweis“ ist nicht automatisch gleichbedeutend mit sicher ausgeschlossen.</p>
+    <form id="investigationForm" class="stack">
+      <label>Untersuchung<input name="test" required placeholder="z. B. MRT Schädel, Liquor, Biopsie"></label>
+      <label>Datum<input name="date" type="date" required></label>
+      <label>Ergebnis / Befund<textarea name="result" rows="3" placeholder="Wortlaut oder kurze Zusammenfassung"></textarea></label>
+      <label>Betroffene Diagnose(n) / Fragestellung<input name="conditions" placeholder="z. B. MS, Sinusvenenthrombose"></label>
+      <label>Bewertung<select name="status"><option value="no_evidence">Kein Hinweis in dieser Untersuchung</option><option value="excluded">Ärztlich hinreichend ausgeschlossen</option><option value="less_likely">Eher unwahrscheinlich</option><option value="partial">Teilweise / bestimmte Formen geprüft</option><option value="open">Weiterhin offen</option></select></label>
+      <button class="primary">Untersuchung speichern</button>
+    </form>
+    <div id="investigationList" class="stack"></div>
+  </div>
+  <div class="panel">
     <h3>Eigene ärztliche Einschätzung ergänzen</h3>
     <label>Diagnosen / Hypothesen<textarea id="ddxClinicianNotes" rows="4" placeholder="z. B. Verdachtsdiagnosen, ärztliche Einschätzung, noch ausstehende Untersuchungen …"></textarea></label>
     <button id="saveDdxNotes" class="primary full" type="button">Notiz verschlüsselt speichern</button>
@@ -178,15 +204,18 @@
 </section>
 </main>
 <nav class="tabbar">
-  <button data-view="home" class="tab active"><span>⌂</span>Übersicht</button>
+  <button data-view="chat" class="tab active"><span>◌</span>Chat</button>
+  <button data-view="home" class="tab"><span>⌂</span>Übersicht</button>
   <button data-view="symptoms" class="tab"><span>＋</span>Symptome</button>
   <button data-view="labs" class="tab"><span>⌁</span>Labor</button>
   <button data-view="documents" class="tab"><span>▤</span>Dokumente</button>
-  <button data-view="timeline" class="tab"><span>◷</span>Zeitachse</button>\n  <button data-view="differential" class="tab"><span>⚕</span>Differenzialdiagnose</button>
+  <button data-view="timeline" class="tab"><span>◷</span>Zeitachse</button>
+  <button data-view="differential" class="tab"><span>⚕</span>Differenzialdiagnose</button>
   <button data-view="settings" class="tab"><span>⚙</span>Mehr</button>
 </nav>
 <div id="toast" class="toast" role="status"></div>
 </div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" referrerpolicy="no-referrer"></script>\n<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" referrerpolicy="no-referrer"></script>
-<script src="app.js?v=060"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" referrerpolicy="no-referrer"></script>
+<script src="app.js?v=120"></script>
 </body></html>
