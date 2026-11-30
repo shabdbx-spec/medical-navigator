@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101b2b"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css">
+<title>Medical Navigator</title>
+</head>
+<body>
+<div id="lockScreen" class="lock-screen">
+  <div class="lock-card">
+    <div class="brand-mark">✚</div><p class="eyebrow">PRIVATE MEDICAL WORKSPACE</p>
+    <h1>Medical Navigator</h1>
+    <p class="muted">Deine Krankengeschichte. Chronologisch. Geschützt.</p>
+    <div id="lockIntro" class="notice">Beim ersten Start legst du ein persönliches Passwort fest. Es wird nicht an einen Server übertragen.</div>
+    <label for="passwordInput" id="passwordLabel">Passwort festlegen</label>
+    <input id="passwordInput" type="password" autocomplete="new-password" placeholder="Mindestens 10 Zeichen">
+    <button id="unlockBtn" class="primary full">Tresor einrichten</button>
+    <p id="lockError" class="error" aria-live="polite"></p>
+    <p class="tiny muted">Wichtig: Wenn du dein Passwort vergisst, kann der verschlüsselte Datensatz nicht wiederhergestellt werden. Bewahre es sicher auf.</p>
+  </div>
+</div>
+
+<div id="app" class="app hidden">
+<header class="topbar">
+  <div><p class="eyebrow">PRIVATE MEDICAL WORKSPACE</p><h1>Medical Navigator</h1></div>
+  <button id="lockBtn" class="icon-btn" aria-label="App sperren" title="App sperren">⌑</button>
+</header>
+<main>
+<section id="view-home" class="view active">
+  <div class="welcome"><div><p class="eyebrow">PERSÖNLICHE ÜBERSICHT</p><h2>Deine Krankengeschichte</h2><p class="muted">Ein strukturierter Ort für Symptome, Befunde und Verlauf.</p></div><div class="pulse">✚</div></div>
+  <div class="stats">
+    <div class="stat"><strong id="statSymptoms">0</strong><span>Symptome</span></div>
+    <div class="stat"><strong id="statLabs">0</strong><span>Laborwerte</span></div>
+    <div class="stat"><strong id="statDocs">0</strong><span>Dokumente</span></div>
+  </div>
+  <div class="section-head"><h3>Zuletzt ergänzt</h3><span class="muted tiny">Chronologisch</span></div>
+  <div id="recentList" class="stack empty">Noch keine Einträge. Beginne mit einem Symptom oder Befund.</div>
+  <div class="notice warn"><strong>Prototyp-Hinweis:</strong> Dieser Stand speichert und verschlüsselt Daten lokal. Er stellt noch keine Diagnose und liest PDFs noch nicht automatisch aus. Bitte prüfe jeden später extrahierten Wert anhand des Originals.</div>
+</section>
+
+<section id="view-symptoms" class="view">
+  <div class="section-head"><div><p class="eyebrow">VERLAUF</p><h2>Symptome</h2></div><span class="count" id="symptomCount">0</span></div>
+  <form id="symptomForm" class="panel">
+    <h3>Symptom hinzufügen</h3>
+    <label>Symptom<input name="name" required placeholder="z. B. Schwindel"></label>
+    <div class="two">
+      <label>Datum<input name="date" type="date" required></label>
+      <label>Stärke <output id="severityOutput">5/10</output><input name="severity" type="range" min="0" max="10" value="5"></label>
+    </div>
+    <label>Ort / Körperbereich<input name="location" placeholder="z. B. Kopf, Hände, gesamter Körper"></label>
+    <label>Beobachtungen<textarea name="notes" rows="3" placeholder="Beginn, Dauer, Begleitsymptome, mögliche Auslöser …"></textarea></label>
+    <button class="primary">Symptom speichern</button>
+  </form>
+  <div class="section-head"><h3>Symptomverlauf</h3><span class="muted tiny">Neueste zuerst</span></div>
+  <div id="symptomList" class="stack empty">Noch keine Symptome dokumentiert.</div>
+</section>
+
+<section id="view-labs" class="view">
+  <div class="section-head"><div><p class="eyebrow">MESSWERTE</p><h2>Laborwerte</h2></div><span class="count" id="labCount">0</span></div>
+  <form id="labForm" class="panel">
+    <h3>Laborwert manuell erfassen</h3>
+    <label>Parameter<input name="name" required placeholder="z. B. Ferritin"></label>
+    <div class="three">
+      <label>Wert<input name="value" required inputmode="decimal" placeholder="z. B. 18"></label>
+      <label>Einheit<input name="unit" placeholder="z. B. µg/l"></label>
+      <label>Datum<input name="date" type="date" required></label>
+    </div>
+    <div class="two">
+      <label>Referenz von<input name="refMin" inputmode="decimal" placeholder="optional"></label>
+      <label>Referenz bis<input name="refMax" inputmode="decimal" placeholder="optional"></label>
+    </div>
+    <label>Labor / Quelle<input name="source" placeholder="z. B. MHH, Laborname oder Dokumenttitel"></label>
+    <label>Notiz<textarea name="notes" rows="2" placeholder="z. B. nüchtern, Messmethode, ärztliche Einordnung …"></textarea></label>
+    <button class="primary">Laborwert speichern</button>
+  </form>
+  <div class="notice">Referenzbereiche und Einheiten können zwischen Laboren variieren. Vergleiche deshalb möglichst nur Werte mit gleicher Einheit und vergleichbarer Messmethode.</div>
+  <div class="section-head"><h3>Messwertverlauf</h3></div>
+  <div id="labList" class="stack empty">Noch keine Laborwerte erfasst.</div>
+</section>
+
+<section id="view-documents" class="view">
+  <div class="section-head"><div><p class="eyebrow">BEFUNDE & DATEIEN</p><h2>Dokumente</h2></div><span class="count" id="docCount">0</span></div>
+  <div class="panel">
+    <h3>Dokument hinzufügen</h3>
+    <p class="muted small">PDFs, Fotos und andere Dateien werden verschlüsselt in deinem lokalen Datentresor gespeichert.</p>
+    <label class="upload-zone"><span class="upload-icon">＋</span><strong>Dateien auswählen</strong><span class="muted tiny">PDF, JPG, PNG, DOCX und weitere Formate</span><input id="fileInput" type="file" multiple></label>
+    <label>Dokumenttyp<select id="docType"><option>Laborbefund</option><option>Arztbrief</option><option>Genetik</option><option>MRT / CT / Bildgebung</option><option>Medikationsplan</option><option>Sonstiges</option></select></label>
+    <p class="tiny muted">Im Prototyp werden Dateien sicher abgelegt und mit Datum/Typ versehen. Die automatische Texterkennung und Werteextraktion folgt als nächste Ausbaustufe.</p>
+  </div>
+  <div id="documentList" class="stack empty">Noch keine Dokumente hochgeladen.</div>
+</section>
+
+<section id="view-timeline" class="view">
+  <div class="section-head"><div><p class="eyebrow">CHRONOLOGIE</p><h2>Zeitachse</h2></div></div>
+  <p class="muted">Symptome und Laborwerte werden anhand ihres Datums gemeinsam dargestellt. Dokumente erscheinen ebenfalls in der Chronologie.</p>
+  <div id="timelineList" class="timeline"></div>
+</section>
+
+<section id="view-settings" class="view">
+  <div class="section-head"><div><p class="eyebrow">DATEN & SICHERHEIT</p><h2>Einstellungen</h2></div></div>
+  <div class="panel">
+    <h3>Verschlüsselte Sicherung</h3>
+    <p class="muted small">Exportiere eine verschlüsselte Sicherungsdatei. Sie kann nur mit deinem Passwort wiederhergestellt werden.</p>
+    <button id="exportBtn" class="secondary full">Verschlüsseltes Backup exportieren</button>
+    <label class="upload-zone compact"><strong>Backup wiederherstellen</strong><span class="muted tiny">Eine zuvor exportierte .mnbackup-Datei</span><input id="backupInput" type="file" accept=".mnbackup,.json,application/json"></label>
+  </div>
+  <div class="panel">
+    <h3>Datenschutz</h3>
+    <ul class="plain-list"><li>Keine Benutzerkonten und kein Server in diesem Prototyp.</li><li>Einträge und Dateien werden vor dem Speichern verschlüsselt.</li><li>Die App lädt keine medizinischen Daten zu Analyse- oder KI-Diensten hoch.</li><li>Das Löschen der Browserdaten kann lokale Daten entfernen – erst ein Backup erstellen.</li></ul>
+  </div>
+  <div class="panel">
+    <h3>Projektstatus</h3>
+    <div class="status-row"><span>Lokale Verschlüsselung</span><b class="good">Aktiv</b></div>
+    <div class="status-row"><span>Symptomtagebuch</span><b class="good">Aktiv</b></div>
+    <div class="status-row"><span>Manuelle Laborverwaltung</span><b class="good">Aktiv</b></div>
+    <div class="status-row"><span>Dokumentenablage</span><b class="good">Aktiv</b></div>
+    <div class="status-row"><span>Automatische PDF-Auswertung</span><b>Geplant</b></div>
+    <div class="status-row"><span>KI-Differenzialdiagnostik</span><b>Geplant</b></div>
+  </div>
+  <p class="tiny muted">Medical Navigator ist ein persönliches Dokumentations- und Organisationswerkzeug, kein Medizinprodukt und kein Ersatz für ärztliche Diagnostik oder Notfallversorgung.</p>
+</section>
+</main>
+<nav class="tabbar">
+  <button data-view="home" class="tab active"><span>⌂</span>Übersicht</button>
+  <button data-view="symptoms" class="tab"><span>＋</span>Symptome</button>
+  <button data-view="labs" class="tab"><span>⌁</span>Labor</button>
+  <button data-view="documents" class="tab"><span>▤</span>Dokumente</button>
+  <button data-view="timeline" class="tab"><span>◷</span>Zeitachse</button>
+  <button data-view="settings" class="tab"><span>⚙</span>Mehr</button>
+</nav>
+<div id="toast" class="toast" role="status"></div>
+</div>
+<script src="app.js"></script>
+</body></html>
