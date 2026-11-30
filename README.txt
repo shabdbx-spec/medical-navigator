@@ -1,41 +1,30 @@
-MEDICAL NAVIGATOR – PROTOTYP 0.3.1
+MEDICAL NAVIGATOR – PROTOTYP 0.4
 ================================
 
-Neu in 0.3: Bild- und Dokumentenworkflow
-- Bilddateien (z.B. JPG/PNG/WEBP) werden vor dem Speichern in einer Vorschau gezeigt.
-- Die App schlägt anhand von Dateiname und OCR-Text eine Bildkategorie vor; du kannst sie ändern.
-- Browserseitige OCR versucht lesbaren Text aus Bildern zu erkennen (z.B. fotografierte Laborzettel, Arztbriefe, Medikamentenpackungen).
-- Du kannst Datum, Körperbereich/Kontext und eigene Beobachtungen ergänzen.
-- Erst nach deiner Bestätigung wird das Originalbild mit Angaben im verschlüsselten lokalen Tresor gespeichert.
-- Erkannter Text bleibt als ungeprüfter OCR-Text am Dokument hängen; er wird nicht automatisch in Laborwerte umgewandelt.
-- PDF-Textauslesung und die Laborwert-Prüfliste aus 0.2 bleiben erhalten.
+Neu in Version 0.4
+- Verbesserte, parameterorientierte Laborwert-Erkennung aus OCR-Text und PDF-Text.
+- Erkennung häufiger Parameter wie Hb, Erythrozyten, MCV, MCH, MCHC, Leukozyten, Thrombozyten, Ferritin, CRP, TSH, Kreatinin, Leberwerte, Elektrolyte und weitere.
+- OCR-Laborvorschläge aus Bildern werden nach dem Speichern in einer separaten Prüfliste angezeigt.
+- Werte werden erst nach deiner Bestätigung in die Laborübersicht übernommen.
+- Quelle und Quelldokument-ID werden bei übernommenen Laborwerten mitgeführt.
+- Laborübersicht vergleicht frühere Werte desselben Parameters, wenn Einheit und Parameterbezeichnung übereinstimmen.
+- Referenzbereichsüberschreitungen werden markiert, sofern ein Referenzbereich vorhanden ist.
 
-Wichtige fachliche Grenzen
-- OCR ist keine medizinische Bildanalyse und kann Text falsch erkennen. Alles am Original kontrollieren.
-- Die App klassifiziert Bilder nur heuristisch anhand von Dateiname und erkannten Wörtern. Die Kategorie muss von dir bestätigt werden.
-- Hautbilder: Es werden Bild, Datum, Körperbereich und deine Beschreibung archiviert. Keine Diagnose, keine automatische Beurteilung einer Hautveränderung.
-- MRT/CT/Röntgen/Ultraschall: Originaldatei wird archiviert. Die App interpretiert keine DICOM-Daten und erstellt keine radiologische Diagnose.
-- DICOM-Dateien werden aktuell nur als sonstige Datei archiviert, nicht dargestellt oder ausgewertet.
-- Kein automatischer Bildvergleich/Verlaufsvergleich in dieser Version.
-- Max. 15 MB pro Datei.
-
-Technik / Datenschutz
-- OCR läuft im Browser mit Tesseract.js; PDF-Text mit PDF.js. Die Bibliotheken werden von CDNs geladen, daher ist Internetzugriff erforderlich.
-- Das Bild/PDF wird zur OCR-Verarbeitung im Browser geladen und nicht an einen KI-Dienst gesendet. Die extern geladenen Bibliotheksdateien stammen von Drittservern.
-- Bilder und extrahierte Daten werden vor lokalem IndexedDB-Speichern verschlüsselt.
-- Das ist ein nicht sicherheitsgeprüfter Prototyp. Keine echten Gesundheitsdaten verwenden, bis Sicherheit und Architektur professionell geprüft wurden.
-- GitHub Pages ist öffentlich, wenn das Repository public ist; dort ausschließlich App-Dateien ablegen, niemals Gesundheitsdaten.
+Wichtige Grenzen
+- OCR und Parser können sich irren, besonders bei Tabellen, Spalten, Dezimaltrennzeichen, Einheiten, Referenzbereichen und schlecht lesbaren Scans.
+- Die Parametererkennung deckt häufige Laborwerte ab, nicht jedes Speziallabor.
+- Automatischer Vergleich ist eine technische Verlaufshilfe, keine Diagnose. Referenzbereiche unterscheiden sich je nach Labor, Methode, Alter, Geschlecht und klinischem Kontext.
+- Es werden keine Diagnosen automatisch gestellt und keine Wahrscheinlichkeiten berechnet.
+- Bitte jeden Vorschlag am Original prüfen. Unklare Werte manuell korrigieren oder nicht übernehmen.
 
 Update
-1. In der bisherigen App zuerst ein verschlüsseltes Backup exportieren.
-2. ZIP entpacken und alle enthaltenen Dateien im bestehenden GitHub-Repository ersetzen.
-3. Commit changes; GitHub Pages baut die Seite neu.
-4. Safari-Tab schließen und neu öffnen. Bei Problemen App beenden und neu starten.
+1. Verschlüsseltes Backup in der App exportieren.
+2. ZIP entpacken und alle Dateien im bestehenden GitHub-Repository ersetzen.
+3. Commit changes und auf GitHub Pages warten.
+4. App/Safari vollständig schließen und erneut öffnen.
+5. Mit einem unkritischen Testbefund testen.
 
-Keine medizinische Diagnostik, kein Medizinprodukt, kein Ersatz für ärztliche Befundung.
-
-
-KORREKTUR 0.3.1
-- Die benötigten PDF.js- und Tesseract.js-Skripte sind jetzt ausdrücklich in index.html eingebunden.
-- Service Worker Cache-Version erhöht; neuer Worker aktiviert sich sofort und übernimmt die Kontrolle.
-- Nach dem GitHub-Update Safari/PWA vollständig schließen und erneut öffnen. In Safari bei Bedarf Website-Daten für die GitHub-Pages-Adresse löschen; vorher Backup exportieren.
+Datenschutz / Sicherheit
+- OCR/PDF-Bibliotheken werden von externen CDNs geladen. Verarbeitung erfolgt im Browser; Dokumente werden nicht an einen KI-Dienst gesendet.
+- Lokale Verschlüsselung ist nicht unabhängig sicherheitsgeprüft. Keine echten Gesundheitsdaten verwenden, bis eine professionelle Prüfung erfolgt ist.
+- Öffentliches GitHub-Repository enthält nur App-Code, niemals persönliche Gesundheitsdaten.

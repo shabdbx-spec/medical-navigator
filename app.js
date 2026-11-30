@@ -49,19 +49,97 @@ function showImageReview(file,doc){
 function setExtractStatus(message,isWarn=false){const el=$('#extractStatus');if(!el)return;el.textContent=message;el.classList.remove('hidden','warn');if(isWarn)el.classList.add('warn')}
 function parseGermanDate(text){const m=text.match(/\b(\d{1,2})[.\/](\d{1,2})[.\/](20\d{2})\b/);return m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:''}
 function normalizeNumber(s){return String(s||'').trim().replace(/\s/g,'').replace(',','.')}
-function extractLabCandidates(text){
- const out=[],seen=new Set(),lines=text.split(/\r?\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
- for(const line of lines){
-  const m=line.match(/^(.{2,48}?)\s+([<>]?\s*-?\d+(?:[.,]\d+)?)\s*([a-zA-Zµμ%/³^0-9.*]+)?(?:\s+(-?\d+(?:[.,]\d+)?)\s*[-–]\s*(-?\d+(?:[.,]\d+)?))?(?:\s.*)?$/);
-  if(!m)continue;
-  const name=m[1].trim().replace(/[:|]+$/,''),value=normalizeNumber(m[2]),unit=(m[3]||'').trim();
-  if(name.length<2||name.length>48||!/[A-Za-zÄÖÜäöüß]/.test(name)||/^(seite|patient|geburtsdatum|fallnummer|auftragsnummer|datum|labor|befund|material|proben|referenz|einheit)/i.test(name))continue;
-  if(!/^-?\d+(?:\.\d+)?$/.test(value.replace(/[<>]/g,'')))continue;
-  const key=(name+'|'+value+'|'+unit).toLowerCase();if(seen.has(key))continue;seen.add(key);
-  out.push({name,value:value.replace(/[<>]/g,''),unit,refMin:normalizeNumber(m[4]),refMax:normalizeNumber(m[5]),selected:true,raw:line});
- }
- return out.slice(0,100);
+
+const LAB_ALIASES=[
+ ['Hämoglobin',['hämoglobin','haemoglobin','hb','hgb']],
+ ['Erythrozyten',['erythrozyten','erys','rbc']],
+ ['Hämatokrit',['hämatokrit','haematokrit','hkt','hct']],
+ ['MCV',['mcv']],
+ ['MCH',['mch']],
+ ['MCHC',['mchc']],
+ ['RDW',['rdw']],
+ ['Leukozyten',['leukozyten','leukos','wbc']],
+ ['Neutrophile',['neutrophile','neutrophile granulocyten']],
+ ['Lymphozyten',['lymphozyten']],
+ ['Monozyten',['monozyten']],
+ ['Eosinophile',['eosinophile']],
+ ['Basophile',['basophile']],
+ ['Thrombozyten',['thrombozyten','thrombos','plt']],
+ ['Ferritin',['ferritin']],
+ ['Eisen',['eisen','fe']],
+ ['Transferrin',['transferrin']],
+ ['Transferrinsättigung',['transferrinsättigung','transferrinsaettigung','tsat']],
+ ['CRP',['crp','c-reaktives protein']],
+ ['BSG',['bsg','blutsenkung']],
+ ['TSH',['tsh']],
+ ['fT3',['ft3','freies t3']],
+ ['fT4',['ft4','freies t4']],
+ ['Kreatinin',['kreatinin','creatinine']],
+ ['eGFR',['egfr','glomeruläre filtrationsrate']],
+ ['Harnstoff',['harnstoff','urea']],
+ ['Natrium',['natrium','na']],
+ ['Kalium',['kalium','k']],
+ ['Chlorid',['chlorid','cl']],
+ ['Calcium',['calcium','kalzium','ca']],
+ ['Bilirubin',['bilirubin','bilirubin gesamt']],
+ ['GOT / AST',['got','ast','asat']],
+ ['GPT / ALT',['gpt','alt','alat']],
+ ['GGT',['ggt','gamma-gt']],
+ ['AP',['alkalische phosphatase','ap']],
+ ['LDH',['ldh']],
+ ['CK',['ck','creatinkinase','kreatinkinase']],
+ ['Glukose',['glukose','glucose']],
+ ['HbA1c',['hba1c']],
+ ['Vitamin B12',['vitamin b12','cobalamin']],
+ ['Folat',['folat','folsäure','folsaeure']],
+ ['Vitamin D',['25-oh-vitamin d','25-oh-vitamin','vitamin d']],
+ ['Albumin',['albumin']],
+ ['Gesamteiweiß',['gesamteiweiß','gesamteiwess','gesamtprotein']]
+];
+function cleanOcrLine(s){
+ return String(s||'').replace(/[|]/g,' ').replace(/[•·]/g,' ').replace(/\s+/g,' ').trim();
 }
+function findAnalyte(line){
+ const low=line.toLocaleLowerCase('de');
+ for(const [canonical,aliases] of LAB_ALIASES){
+  for(const alias of aliases){
+   const escaped=alias.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+   const re=new RegExp('(^|[^a-z0-9])'+escaped+'(?=$|[^a-z0-9])','i');
+   const m=re.exec(low);
+   if(m)return {canonical,alias,index:m.index+m[1].length,length:alias.length};
+  }
+ }
+ return null;
+}
+function extractLabCandidates(text){
+ const out=[],seen=new Set();
+ const lines=String(text||'').split(/\r?\n/).map(cleanOcrLine).filter(Boolean);
+ const numRe=/-?\d{1,5}(?:[.,]\d+)?/g;
+ for(const raw of lines){
+  const found=findAnalyte(raw);
+  if(!found)continue;
+  const tail=raw.slice(found.index+found.length);
+  const matches=[...tail.matchAll(numRe)];
+  if(!matches.length)continue;
+  const first=matches[0],value=first[0].replace(',','.');
+  // Skip obvious dates, reference-only lines, and impossible OCR fragments.
+  const before=tail.slice(0,first.index).trim();
+  const after=tail.slice(first.index+first[0].length);
+  let unit=(before+' '+(after.match(/^\s*([a-zA-Zµμ%/³^0-9.*]+)\b/)||[])[1]).trim();
+  unit=unit.replace(/\s+/g,' ').slice(0,18);
+  let refMin='',refMax='';
+  const restNums=matches.slice(1).map(m=>m[0].replace(',','.'));
+  if(restNums.length>=2){
+   const a=Number(restNums[0]),b=Number(restNums[1]);
+   if(Number.isFinite(a)&&Number.isFinite(b)&&a<=b){refMin=restNums[0];refMax=restNums[1];}
+  }
+  const key=(found.canonical+'|'+value+'|'+unit).toLowerCase();
+  if(seen.has(key))continue;seen.add(key);
+  out.push({name:found.canonical,value,unit,refMin,refMax,selected:true,raw,confidence:'Parameter erkannt'});
+ }
+ return out.slice(0,150);
+}
+
 async function readPdfText(file){
  if(!window.pdfjsLib)throw new Error('PDF-Auswertung konnte nicht geladen werden. Internetverbindung prüfen und Seite neu laden.');
  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -85,7 +163,28 @@ function renderExtractionReview(){
 }
 
 function renderSymptoms(){const arr=[...vault.symptoms].sort((a,b)=>b.date.localeCompare(a.date));$('#symptomCount').textContent=arr.length;$('#symptomList').innerHTML=arr.length?arr.map(x=>`<article class="entry"><div class="entry-top"><div><h4>${escapeHTML(x.name)}</h4><div class="meta">${fmt(x.date)}${x.location?' · '+escapeHTML(x.location):''}</div></div><span class="severity">${x.severity}/10</span></div>${x.notes?`<p>${escapeHTML(x.notes)}</p>`:''}<div class="entry-actions"><button class="small-btn" data-delete="symptoms" data-id="${x.id}">Eintrag löschen</button></div></article>`).join(''):emptyHTML('Noch keine Symptome dokumentiert.')}
-function renderLabs(){const arr=[...vault.labs].sort((a,b)=>b.date.localeCompare(a.date));$('#labCount').textContent=arr.length;$('#labList').innerHTML=arr.length?arr.map(x=>`<article class="entry"><div class="entry-top"><div><h4>${escapeHTML(x.name)}</h4><div class="meta">${fmt(x.date)}${x.source?' · '+escapeHTML(x.source):''}</div></div><strong>${escapeHTML(x.value)} ${escapeHTML(x.unit)}</strong></div><p>Referenz: ${x.refMin||x.refMax?`${escapeHTML(x.refMin||'—')} bis ${escapeHTML(x.refMax||'—')} ${escapeHTML(x.unit)}`:'nicht angegeben'}</p>${x.notes?`<p>${escapeHTML(x.notes)}</p>`:''}<div class="entry-actions"><button class="small-btn" data-delete="labs" data-id="${x.id}">Eintrag löschen</button></div></article>`).join(''):emptyHTML('Noch keine Laborwerte erfasst.')}
+
+function numericValue(v){const n=Number(String(v??'').replace(',','.'));return Number.isFinite(n)?n:null}
+function renderLabs(){
+ const arr=[...vault.labs].sort((a,b)=>b.date.localeCompare(a.date));
+ $('#labCount').textContent=arr.length;
+ const groups={};
+ arr.forEach(x=>{const k=(x.name||'').trim().toLowerCase();(groups[k]??=[]).push(x)});
+ const trendRows=Object.values(groups).filter(g=>g.length>1).map(g=>g.sort((a,b)=>a.date.localeCompare(b.date))).filter(g=>g[g.length-1].unit===g[g.length-2].unit);
+ $('#labTrendSummary').innerHTML=trendRows.length?'<strong>Vergleichbare Messreihen:</strong> '+trendRows.map(g=>`${escapeHTML(g[g.length-1].name)}: ${escapeHTML(g[g.length-2].value)} → ${escapeHTML(g[g.length-1].value)} ${escapeHTML(g[g.length-1].unit)}`).join(' · '):'Noch keine Messreihe mit mindestens zwei vergleichbaren Werten. Bitte Datum, Einheit und Parameter kontrollieren.';
+ $('#labList').innerHTML=arr.length?arr.map(x=>{
+  const same=groups[(x.name||'').trim().toLowerCase()].filter(y=>y.id!==x.id&&y.date<x.date&&String(y.unit||'').trim().toLowerCase()===String(x.unit||'').trim().toLowerCase()).sort((a,b)=>b.date.localeCompare(a.date));
+  const prev=same[0],v=numericValue(x.value),pv=prev?numericValue(prev.value):null;
+  const delta=(prev&&v!==null&&pv!==null)?` · ${v>pv?'↑':v<pv?'↓':'→'} ${Math.abs(v-pv).toFixed(2)} gegenüber ${fmt(prev.date)}`:'';
+  const low=numericValue(x.refMin),high=numericValue(x.refMax);
+  const out=(v!==null&&((low!==null&&v<low)||(high!==null&&v>high)));
+  return `<article class="entry"><div class="entry-top"><div><h4>${escapeHTML(x.name)}</h4><div class="meta">${fmt(x.date)}${x.source?' · '+escapeHTML(x.source):''}</div></div><strong>${escapeHTML(x.value)} ${escapeHTML(x.unit)}</strong></div>
+  <p>Referenz: ${x.refMin||x.refMax?`${escapeHTML(x.refMin||'—')} bis ${escapeHTML(x.refMax||'—')} ${escapeHTML(x.unit)}`:'nicht angegeben'} ${out?'<span class="lab-flag">Außerhalb des angegebenen Referenzbereichs</span>':''}</p>
+  ${prev?`<p class="trend-note">Vorheriger Wert: ${escapeHTML(prev.value)} ${escapeHTML(prev.unit)} (${fmt(prev.date)})${delta}</p>`:'<p class="trend-note">Noch kein vergleichbarer früherer Messwert.</p>'}
+  ${x.notes?`<p>${escapeHTML(x.notes)}</p>`:''}<div class="entry-actions"><button class="small-btn" data-delete="labs" data-id="${x.id}">Eintrag löschen</button></div></article>`;
+ }).join(''):emptyHTML('Noch keine Laborwerte erfasst.');
+}
+
 function renderDocs(){const arr=[...vault.documents].sort((a,b)=>b.date.localeCompare(a.date));$('#docCount').textContent=arr.length;$('#documentList').innerHTML=arr.length?arr.map(x=>`<article class="entry"><div class="entry-top"><div><h4>▤ ${escapeHTML(x.name)}</h4><div class="meta">${fmt(x.date)} · ${escapeHTML(x.type)} · ${formatBytes(x.size)}${x.extractionStatus?' · '+escapeHTML(x.extractionStatus):''}${x.location?' · '+escapeHTML(x.location):''}</div></div></div><div class="entry-actions"><button class="small-btn" data-download="${x.id}">Datei öffnen / exportieren</button>${x.ocrText?`<button class="small-btn" data-showtext="${x.id}">Erkannten Text ansehen</button>`:'' }<button class="small-btn danger" data-delete="documents" data-id="${x.id}">Löschen</button></div></article>`).join(''):emptyHTML('Noch keine Dokumente hochgeladen.')}
 function formatBytes(n){if(n<1024)return n+' B';return (n/1024).toFixed(1)+' KB'}
 function renderTimeline(){const items=[...vault.symptoms.map(x=>({...x,kind:'Symptom',title:x.name,detail:`Stärke ${x.severity}/10${x.notes?' · '+x.notes:''}`})),...vault.labs.map(x=>({...x,kind:'Laborwert',title:x.name,detail:`${x.value} ${x.unit}${x.source?' · '+x.source:''}`})),...vault.documents.map(x=>({...x,kind:'Dokument',title:x.name,detail:x.type}))].sort((a,b)=>b.date.localeCompare(a.date));$('#timelineList').innerHTML=items.length?items.map(x=>`<article class="timeline-item"><div class="date">${fmt(x.date)} · ${x.kind}</div><h4>${escapeHTML(x.title)}</h4><p>${escapeHTML(x.detail||'')}</p></article>`).join(''):emptyHTML('Die Zeitachse füllt sich, sobald du Symptome, Laborwerte oder Dokumente ergänzt.')}
@@ -110,8 +209,8 @@ $('#fileInput').addEventListener('change',async e=>{
    try{
     setImageOcrStatus('Bild wird lokal auf lesbaren Text geprüft. Das kann etwas dauern.');
     const text=await ocrImage(file);pendingImage.ocrText=text;$('#imageOcrText').value=text;
-    if(text.trim()){ $('#imageOcrTextWrap').classList.remove('hidden');setImageOcrStatus('Texterkennung abgeschlossen. Bitte Text und Kategorie kontrollieren.'); }
-    else setImageOcrStatus('Kein gut lesbarer Text erkannt. Das ist bei Haut-, Ultraschall- und radiologischen Bildern erwartbar.',true);
+    if(text.trim()){ $('#imageOcrTextWrap').classList.remove('hidden');const detected=extractLabCandidates(text);setImageOcrStatus(detected.length?`Texterkennung abgeschlossen. ${detected.length} mögliche Laborwerte gefunden; nach dem Speichern kannst du sie prüfen.`:'Texterkennung abgeschlossen. Kein eindeutiger Laborwert erkannt. Bitte Text kontrollieren.');pendingImage.labCandidates=detected; }
+    else setImageOcrStatus('Kein gut lesbarer Text erkannt. Bei Haut-, Ultraschall- und radiologischen Bildern ist das erwartbar.',true);
     const guessed=guessImageCategory(file.name,text);
     if($('#docType').value==='Automatisch erkennen')$('#imageCategory').value=guessed;
    }catch(err){setImageOcrStatus('Texterkennung nicht verfügbar: '+err.message+'. Du kannst das Bild trotzdem manuell einordnen und speichern.',true)}
@@ -138,7 +237,13 @@ $('#saveImageReview').addEventListener('click',async()=>{
  if(!date){toast('Bitte Datum prüfen oder eintragen.');return}
  const d=pendingImage.doc;d.type=category;d.date=date;d.location=$('#imageLocation').value.trim();d.notes=$('#imageNotes').value.trim();d.ocrText=$('#imageOcrText').value.trim();d.extractionStatus=d.ocrText?'Bild archiviert · Text erkannt (ungeprüft)':'Bild archiviert · kein Text erkannt';
  d.imageMeta={category,location:d.location,notes:d.notes};
- vault.documents.push(d);URL.revokeObjectURL(pendingImage.objectUrl);pendingImage=null;$('#imageReview').classList.add('hidden');await save();toast('Bild und Angaben verschlüsselt gespeichert.');
+ vault.documents.push(d);
+ const candidates=pendingImage.labCandidates||[];
+ const reviewName=d.name;
+ const reviewDate=d.date;
+ URL.revokeObjectURL(pendingImage.objectUrl);pendingImage=null;$('#imageReview').classList.add('hidden');await save();
+ if(candidates.length){pendingExtraction={documentId:d.id,documentName:reviewName,date:reviewDate,candidates,source:reviewName};renderExtractionReview();setExtractStatus(`${candidates.length} mögliche Laborwerte aus dem Bild erkannt. Bitte kontrollieren und einzeln bestätigen.`);}
+ toast('Bild und Angaben verschlüsselt gespeichert.');
 });
 $('#cancelImageReview').addEventListener('click',()=>{if(pendingImage?.objectUrl)URL.revokeObjectURL(pendingImage.objectUrl);pendingImage=null;$('#imageReview').classList.add('hidden');toast('Bildprüfung verworfen; nichts gespeichert.')});
 
@@ -147,7 +252,7 @@ $('#candidateList').addEventListener('change',e=>{if(e.target.matches('[data-can
 $('#confirmExtract').addEventListener('click',async()=>{
  if(!pendingExtraction)return;const date=$('#reviewDate').value;if(!date){toast('Bitte Befunddatum prüfen und eintragen.');return}
  const chosen=pendingExtraction.candidates.filter(c=>c.selected&&c.name.trim()&&c.value.trim());if(!chosen.length){toast('Bitte mindestens einen Wert markieren.');return}
- for(const c of chosen)vault.labs.push({id:crypto.randomUUID(),name:c.name.trim(),value:normalizeNumber(c.value),unit:c.unit.trim(),date,refMin:c.refMin.trim(),refMax:c.refMax.trim(),source:pendingExtraction.documentName,notes:'Aus PDF-Vorschlag übernommen; mit Originalbefund abgeglichen.'});
+ for(const c of chosen)vault.labs.push({id:crypto.randomUUID(),name:c.name.trim(),value:normalizeNumber(c.value),unit:c.unit.trim(),date,refMin:c.refMin.trim(),refMax:c.refMax.trim(),source:pendingExtraction.documentName,sourceDocumentId:pendingExtraction.documentId||null,notes:'Aus Texterkennung übernommen; bitte mit Originalbefund abgleichen.'});
  pendingExtraction=null;await save();renderExtractionReview();toast(chosen.length+' geprüfte Werte übernommen.');
 });
 $('#discardExtract').addEventListener('click',()=>{pendingExtraction=null;renderExtractionReview();toast('Vorschläge verworfen. Das Originaldokument bleibt gespeichert.')});
